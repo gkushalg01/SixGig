@@ -1,5 +1,5 @@
 # SixGig environment for the MacBook M4 Pro (macOS, Apple silicon, no CUDA).
-# DRAFT 2026-11-18: written on the RTX laptop and not yet created on the Mac.
+# Created and validated on Apple silicon 2026-11-19.
 # Create:  conda env create -f env/osx-arm64.yml
 # Update:  conda env update -f env/osx-arm64.yml --prune
 # Decisions: D-007 (Python), D-011 (machine split), D-019 (MuJoCo), D-021 (lerobot).
@@ -17,6 +17,8 @@ dependencies:
       - torch==2.14.1
       - torchvision==0.29.1
       # LIBERO (hf-libero) pins robosuite 1.4.0 and mujoco<3.9 (D-019).
+      # LeRobot gates this extra to Linux, so pin its LIBERO package explicitly on macOS.
+      - hf-libero==0.1.5
       - mujoco==3.8.1
       - lerobot[smolvla,libero]==0.7.0
       - cmake>=3.29,<4.2

@@ -13,7 +13,7 @@ The next session starts from this list. Everything below it is history. Frequent
    - `n_action_steps` below 50 (try 25 and 10), which may also raise success (D-021);
    - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Mac:** set up the environment now, in parallel with the RTX runs. See **Mac plan** below.
+5. **Mac MPS baseline is done** (2026-11-19). It scored 64.0% over 400 episodes at 206.5 ms in-loop p50. Next on the Mac: port SmolVLA to MLX. See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
 
@@ -23,8 +23,8 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 
 | When | Mac task | Depends on | Hands back to the RTX side |
 |------|----------|------------|----------------------------|
-| **Now** | Install Miniforge, clone the repo over SSH, create the environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml) (draft), and run the Mac checks in [commands.md](./commands.md#mac-macbook-m4-pro): MPS, MLX, MuJoCo `cgl` rendering, harness tests | Nothing | Versions and any install errors, to finalize the env file and record the Mac environment in the docs |
-| After the environment works | SmolVLA on LIBERO with PyTorch on MPS: a latency-only check, then the full 400 episodes, as the Mac's reference point | The wrapper must accept `--device mps` and `MUJOCO_GL=cgl` (small change, done on request) | Mac baseline records for the Pareto chart |
+| **Done 2026-11-19** | Created the `sixgig` environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml); MPS, MLX, MuJoCo `cgl` rendering and harness tests pass | Nothing | Environment versions recorded in the log below |
+| **Done 2026-11-19** | Ran the full 400-episode SmolVLA baseline on PyTorch MPS: 64.0% success, 206.5 ms in-loop p50, 879 MiB current allocated memory | MPS evaluator and `cgl` rendering support | Records in [`results/phase1/`](../results/phase1/) |
 | After the Mac baseline | Port SmolVLA to MLX (Phase 1 step 3): the vision encoder and language backbone first through mlx-vlm, then the action expert; compare success and latency with MPS and with the RTX | Mac baseline | MLX records for the Pareto chart |
 | Before Phase 3 (can be done any time) | Install ROS 2 Jazzy from RoboStack into the Mac environment and check `ros2 topic list` (D-010) | Mac environment | Whether D-010 holds on macOS, or Phase 3 falls back to Zenoh |
 | Before Phase 3 | Connect the two machines with a wired LAN cable or adapter and measure round-trip time with `ping` | Nothing | Network latency for the Phase 3 budget (D-011) |
@@ -39,7 +39,7 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Set up the environment and benchmark harness (RTX laptop) | 0 | Done | — |
 | Install LIBERO | 1 | Done | — |
 | Install ROS 2 Jazzy from RoboStack (RTX laptop) | 2 | Pending | — |
-| Set up the Mac environment | 0 | In progress: env file drafted, not yet created | Must be run on the Mac |
+| Set up the Mac environment | 0 | Done 2026-11-19 | — |
 | Baseline a small VLA | 1 | Done | — |
 | Optimize VLA inference | 1 | In progress | — |
 | Port the VLA to MLX | 1 | Pending | VLA baseline, Mac environment |
@@ -49,6 +49,24 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-19: Mac environment and MPS baseline
+
+**Done**
+
+- Created `sixgig` from [`env/osx-arm64.yml`](../env/osx-arm64.yml) on macOS 26.6.2 arm64 with Python 3.12.16.
+- LeRobot 0.7.0 gates `hf-libero` behind a Linux-only extra. Added `hf-libero==0.1.5` explicitly to the Mac environment; its dry-run resolution selected MuJoCo 3.8.1 and robosuite 1.4.0.
+- Verified torch 2.14.1 reports MPS available, MLX 0.32.4 selects `Device(gpu, 0)`, mlx-vlm is 0.7.12, and MuJoCo 3.8.1 renders with `MUJOCO_GL=cgl`.
+- `pip check` is clean; all 12 benchmark and evaluator tests pass.
+- Installed the Mac LIBERO dependency and wrote `~/.libero/config.yaml`.
+- Added `--device mps` to the evaluator, using MPS synchronization and current-memory counters. macOS defaults to MuJoCo `cgl`; MPS does not expose a peak-memory counter like CUDA.
+- The latency-only MPS smoke completed: 209.6 ms in-loop p50, 200.6 ms microbenchmark p50, and 879 MiB current allocated memory. It reported 2/3 successes, which is not a meaningful success estimate. Scratch records are under `results/tmp/mac-dev/`.
+- The full 400-episode baseline completed in 38m34s: 64.0% success (256/400; 95% Wilson interval 59.2%-68.6%), with 206.5 ms in-loop p50 / 224.6 ms p99 and 205.7 ms microbenchmark p50 / 216.4 ms p99. MPS current allocated memory was 879 MiB; driver-allocated memory was 1308 MiB.
+- Curated records: [`smolvla_libero_eval_mps_native-20261119T204746.json`](../results/phase1/smolvla_libero_eval_mps_native-20261119T204746.json) and [`smolvla_chunk_latency_mps_native-20261119T212630.json`](../results/phase1/smolvla_chunk_latency_mps_native-20261119T212630.json).
+
+**Next**
+
+- Port SmolVLA to MLX on the Mac (Phase 1 step 3); start with the vision encoder and language backbone through mlx-vlm, then the action expert.
 
 ### 2026-11-18: Phase 1 optimization 1: 5 denoising steps instead of 10
 

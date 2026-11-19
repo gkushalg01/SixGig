@@ -71,7 +71,7 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 
 ## Mac (MacBook M4 Pro)
 
-The Mac environment file is a draft and has not been created yet. See [progress.md](./progress.md), "Mac plan".
+The `sixgig` environment has been created and verified on Apple silicon. See [progress.md](./progress.md), "Mac plan".
 
 | Command | What it does |
 |---------|--------------|
@@ -79,9 +79,12 @@ The Mac environment file is a draft and has not been created yet. See [progress.
 | `curl -LO https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-MacOSX-arm64.sh && bash Miniforge3-MacOSX-arm64.sh` | Installs Miniforge, a conda distribution that defaults to conda-forge. |
 | `git clone ats@<laptop-ip>:workspace/SixGig ~/workspace/SixGig` | Clones the repository from the RTX laptop over SSH (the laptop runs an SSH server; its LAN address was 192.168.0.103 on 2026-11-18, check with `hostname -I`). There is no GitHub remote yet. Later updates: `git pull`. |
 | `conda env create -f env/osx-arm64.yml` | Creates the Mac `sixgig` environment: torch (MPS backend), MuJoCo 3.8.1, lerobot 0.7.0, MLX, mlx-vlm. |
+| `conda env update -f env/osx-arm64.yml --prune` | Updates the existing Mac environment from the checked-in spec, including the explicit `hf-libero` dependency. |
 | `python scripts/setup_libero.py` | LIBERO config, same as on Linux. |
+| `python -m vla.libero_eval --device mps --precision native` | Runs the full Mac baseline (400 episodes). This is a long run; commit source changes first so benchmark records are clean. |
 | `python -c "import torch; print(torch.backends.mps.is_available())"` | Checks that PyTorch can use the Apple GPU. Should print `True`. |
 | `python -c "import mlx.core as mx; print(mx.default_device(), mx.ones(3) * 2)"` | Checks that MLX runs on the GPU. Should print `Device(gpu, 0)`. |
 | `MUJOCO_GL=cgl python -c "import mujoco; m = mujoco.MjModel.from_xml_string('<mujoco><worldbody><body><geom size=\".1\"/></body></worldbody></mujoco>'); r = mujoco.Renderer(m); r.update_scene(mujoco.MjData(m)); print(r.render().shape)"` | Checks that MuJoCo renders offscreen on macOS (`cgl` replaces Linux's `egl`). Should print `(240, 320, 3)`. |
 | `python -m pytest bench/tests -q` | Harness unit tests. They do not touch the GPU, so they are expected to pass on the Mac too. |
+| `python -m vla.libero_eval --device mps --precision native --latency-only --results-suite tmp/mac-dev` | Short SmolVLA/MPS smoke test; macOS defaults to MuJoCo `cgl`. MPS reports current allocated memory, not a peak. |
 | `sudo powermetrics --samplers gpu_power -i 1000` | Apple GPU power and frequency every second, the Mac's counterpart to `nvidia-smi`. |

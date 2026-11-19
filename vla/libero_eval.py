@@ -4,7 +4,7 @@ Runs lerobot's own `lerobot-eval` pipeline unchanged (same envs, seeds and proce
 with two hooks on the policy it builds:
 
 * the policy is cast to the requested precision (vla/precision.py);
-* every action-chunk inference (`_get_action_chunk`) is timed with CUDA syncs on both sides.
+* every action-chunk inference (`_get_action_chunk`) is timed with device syncs on both sides.
 
 After the evaluation, a controlled microbenchmark replays the first real LIBERO
 observation through `predict_action_chunk` to get clean latency statistics.
@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 # Headless rendering and quiet progress bars must be configured before mujoco/tqdm are imported.
-os.environ.setdefault("MUJOCO_GL", "egl")
+os.environ.setdefault("MUJOCO_GL", "cgl" if sys.platform == "darwin" else "egl")
 os.environ.setdefault("TQDM_DISABLE", "1")
 
 from bench import Benchmark  # noqa: E402
@@ -51,7 +51,7 @@ RENAME_MAP = {
     "observation.images.image": "observation.images.camera1",
     "observation.images.image2": "observation.images.camera2",
 }
-# The first chunk calls include cuDNN autotuning and lazy CUDA initialization.
+# The first chunk calls include backend warm-up and lazy initialization.
 IN_LOOP_WARMUP_CALLS = 3
 LATENCY_ONLY_EPISODES = 3
 
@@ -73,7 +73,7 @@ def build_argv(args, output_dir: Path) -> list[str]:
     argv = [
         "lerobot-eval",
         f"--policy.path={args.policy}",
-        "--policy.device=cuda",
+        f"--policy.device={args.device}",
         "--policy.use_amp=false",
         "--env.type=libero",
         f"--env.task={args.suites}",
@@ -95,10 +95,37 @@ def build_argv(args, output_dir: Path) -> list[str]:
     return argv
 
 
+def _device_synchronize(torch, device: str):
+    return torch.cuda.synchronize if device == "cuda" else torch.mps.synchronize
+
+
+def _reset_peak_memory_stats(torch, device: str) -> None:
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+
+
+def _device_memory_metrics(torch, device: str) -> dict:
+    if device == "cuda":
+        return {
+            "torch_max_memory_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+            "torch_max_memory_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
+        }
+    return {
+        "torch_mps_current_memory_allocated_mib": torch.mps.current_allocated_memory() / 2**20,
+        "torch_mps_driver_memory_allocated_mib": torch.mps.driver_allocated_memory() / 2**20,
+    }
+
+
 def run(args) -> list[Path]:
     import torch
     import lerobot.scripts.lerobot_eval as le
 
+    if args.device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is not available")
+    if args.device == "mps" and not torch.backends.mps.is_available():
+        raise RuntimeError("MPS was requested but is not available")
+
+    synchronize = _device_synchronize(torch, args.device)
     precision = PRECISIONS[args.precision]
     state: dict = {"record": True, "samples_ms": [], "captured": None, "policy": None}
 
@@ -118,10 +145,10 @@ def run(args) -> list[Path]:
                 state["captured"] = _clone_batch(batch)
             if not state["record"]:
                 return inner(batch, **kw)
-            torch.cuda.synchronize()
+            synchronize()
             t0 = time.perf_counter_ns()
             out = inner(batch, **kw)
-            torch.cuda.synchronize()
+            synchronize()
             state["samples_ms"].append((time.perf_counter_ns() - t0) / 1e6)
             return out
 
@@ -144,6 +171,7 @@ def run(args) -> list[Path]:
     argv = build_argv(args, lerobot_dir)
     params = {
         "policy": args.policy,
+        "device": args.device,
         "revision": args.revision,
         "precision": precision.name,
         "precision_description": precision.description,
@@ -155,11 +183,16 @@ def run(args) -> list[Path]:
         "max_episode_steps": args.max_episode_steps,
         "policy_overrides": args.policy_overrides,
         "mujoco_gl": os.environ.get("MUJOCO_GL"),
+        "memory_measurement": (
+            "CUDA peak allocated/reserved"
+            if args.device == "cuda"
+            else "MPS current and driver-allocated memory at record time (no peak counter)"
+        ),
         "lerobot_argv": argv[1:],
     }
     paths = []
 
-    torch.cuda.reset_peak_memory_stats()
+    _reset_peak_memory_stats(torch, args.device)
     name = f"smolvla_libero_eval_{args.variant}"
     with Benchmark(name, suite=args.results_suite, params=params) as b:
         sys.argv = argv
@@ -182,8 +215,6 @@ def run(args) -> list[Path]:
                 "eval_s_per_episode": overall.get("eval_ep_s"),
                 "chunk_inferences": len(samples),
                 "first_chunk_ms": samples[0],
-                "torch_max_memory_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
-                "torch_max_memory_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
                 "chunk_size": cfg.chunk_size,
                 "n_action_steps": cfg.n_action_steps,
                 "denoise_steps": cfg.num_steps,
@@ -191,6 +222,8 @@ def run(args) -> list[Path]:
                 "model": state["model"],
             }
         )
+        synchronize()
+        b.metrics.update(_device_memory_metrics(torch, args.device))
         b.metrics["per_task"] = [
             {"suite": t["task_group"], "task_id": t["task_id"], "successes": sum(map(bool, t["metrics"]["successes"])), "episodes": len(t["metrics"]["successes"])}
             for t in info.get("per_task", [])
@@ -215,6 +248,7 @@ def microbenchmark(args, state: dict, precision) -> Path:
     cfg = policy.config
     params = {
         "policy": args.policy,
+        "device": args.device,
         "revision": args.revision,
         "precision": precision.name,
         "precision_description": precision.description,
@@ -224,9 +258,15 @@ def microbenchmark(args, state: dict, precision) -> Path:
         "n_action_steps": cfg.n_action_steps,
         "denoise_steps": cfg.num_steps,
         "policy_overrides": args.policy_overrides,
+        "memory_measurement": (
+            "CUDA peak allocated/reserved"
+            if args.device == "cuda"
+            else "MPS current and driver-allocated memory at record time (no peak counter)"
+        ),
     }
-    torch.cuda.synchronize()
-    torch.cuda.reset_peak_memory_stats()
+    synchronize = _device_synchronize(torch, args.device)
+    synchronize()
+    _reset_peak_memory_stats(torch, args.device)
     with Benchmark(f"smolvla_chunk_latency_{args.variant}", suite=args.results_suite, params=params) as b:
         def infer():
             # Same grad mode as lerobot's rollout loop.
@@ -237,23 +277,25 @@ def microbenchmark(args, state: dict, precision) -> Path:
             infer,
             warmup=args.latency_warmup,
             iters=args.latency_iters,
-            sync=torch.cuda.synchronize,
+            sync=synchronize,
         )
         p50_s = sorted(samples)[len(samples) // 2] / 1e3
+        synchronize()
         b.metrics.update(
             {
                 "chunks_per_s_p50": 1.0 / p50_s,
                 "actions_per_s_p50": cfg.chunk_size / p50_s,
-                "torch_max_memory_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
                 "model": state["model"],
             }
         )
+        b.metrics.update(_device_memory_metrics(torch, args.device))
     return b.output_path
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--precision", choices=list(PRECISIONS), required=True)
+    parser.add_argument("--device", choices=("cuda", "mps"), default="cuda")
     parser.add_argument("--policy", default=POLICY_ID)
     parser.add_argument("--revision", default=POLICY_REVISION, help="Hub revision; empty string for latest")
     parser.add_argument("--suites", default=LIBERO_SUITES, help="comma-separated LIBERO suites")
@@ -275,6 +317,8 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--tag", default=None, help="record-name suffix (default: built from the overrides)")
     args = parser.parse_args(argv)
+    if args.device == "mps" and args.precision == "tf32":
+        parser.error("tf32 precision is only available on CUDA")
 
     args.policy_overrides = {}
     for item in args.policy_override:
@@ -283,7 +327,8 @@ def main(argv=None) -> int:
             parser.error(f"--policy-override expects KEY=VALUE, got {item!r}")
         args.policy_overrides[key.removeprefix("policy.")] = value
     tag = args.tag if args.tag is not None else "_".join(f"{k}{v}" for k, v in args.policy_overrides.items())
-    args.variant = f"{args.precision}_{tag}" if tag else args.precision
+    variant = f"{args.precision}_{tag}" if tag else args.precision
+    args.variant = variant if args.device == "cuda" else f"{args.device}_{variant}"
 
     if args.latency_only:
         # A successful episode can end after 2 chunks, so run enough episodes to exceed the in-loop warm-up.
