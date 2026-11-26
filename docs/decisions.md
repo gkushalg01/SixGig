@@ -37,6 +37,7 @@ Status values:
 | [D-025](#d-025-three-denoising-steps-as-the-phase-1-working-default) | Three denoising steps as the Phase 1 working default | Accepted |
 | [D-026](#d-026-paired-mcnemar-test-for-success-comparisons) | Paired McNemar test for success comparisons | Accepted |
 | [D-027](#d-027-rtx-work-on-a-local-rtx-branch-while-the-mac-benchmarks) | RTX work on a local `rtx` branch while the Mac benchmarks | Accepted |
+| [D-028](#d-028-execute-25-actions-per-chunk-in-the-working-configuration) | Execute 25 actions per chunk in the working configuration | Accepted |
 
 ---
 
@@ -433,3 +434,27 @@ Status values:
 - **Consequences:**
   - Records from the RTX side store `rtx` commit hashes, which stay valid after the merge if it is a merge commit rather than a rebase.
   - Expect conflicts in `docs/progress.md` (Resume here, Status, Log) and possibly `docs/commands.md` when merging. Keep both sides' log entries, newest first.
+
+## D-028: Execute 25 actions per chunk in the working configuration
+
+- **Date:** 2026-11-27
+- **Status:** Accepted. Extends D-025.
+- **Context:**
+  - The checkpoint predicts 50-action chunks and by default executes all 50 before predicting again. With 3 denoising steps (D-025), executing fewer actions per chunk gave:
+
+    | `n_action_steps` | Success (400 eps) | Paired p vs 50 | Chunk inferences | In-loop p50 |
+    |------------------|-------------------|----------------|------------------|-------------|
+    | 50 | 63.0% | — | 1,968 | 70.4 ms |
+    | 25 | 76.8% | 1.7e-08 | 3,381 | 72.9 ms |
+    | 10 | 80.8% | 1.4e-14 | 7,837 | 73.1 ms |
+
+  - 10 against 25 is not significant: 25 lost and 41 gained, p = 0.064 (D-026).
+  - LIBERO runs at 20 Hz, so a chunk must be ready within 1.25 s at 25 actions and 500 ms at 10. Both budgets are far above the 73 ms chunk latency.
+- **Decision:** The working configuration for the remaining Phase 1 steps is `num_steps=3` and `n_action_steps=25`, passed as `--policy-override num_steps=3 --policy-override n_action_steps=25`.
+- **Alternatives considered:**
+  - 10 actions. It has the highest success, but the gain over 25 is not significant, and it needs 2.3× more inferences. With synchronous chunking, inference blocks about 13% of wall time instead of about 5%. The user chose 25.
+  - Keep 50. It is clearly worse on success.
+- **Consequences:**
+  - The reference point for the next steps is 76.8% success at 72.9 ms in-loop p50 and 923 MiB.
+  - 10 actions stays on the Pareto chart as a measured point. It is the candidate to revisit once asynchronous chunking hides inference latency.
+  - Later records carry `num_steps3_n_action_steps25` in their names, unless `--tag` is set.
