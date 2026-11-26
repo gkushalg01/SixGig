@@ -34,6 +34,7 @@ Status values:
 | [D-022](#d-022-precision-modes-convert-by-stored-dtype) | Precision modes convert by stored dtype | Accepted |
 | [D-023](#d-023-wrap-lerobot-eval-instead-of-reimplementing-it) | Wrap `lerobot-eval` instead of reimplementing it | Accepted |
 | [D-024](#d-024-non-interactive-libero-setup) | Non-interactive LIBERO setup | Accepted |
+| [D-025](#d-025-mlx-port-of-the-smolvla-network-only) | MLX port of the SmolVLA network only | Accepted |
 
 ---
 
@@ -381,3 +382,23 @@ Status values:
 - **Consequences:**
   - The setup script must be run once per machine.
   - LIBERO downloads its scene assets to `~/.cache/libero/assets` the first time an environment is built.
+
+## D-025: MLX port of the SmolVLA network only
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:** Phase 1 step 3 compares SmolVLA on MLX with PyTorch on MPS and on the RTX. mlx-vlm has no SmolVLA action expert, and LIBERO evaluation already runs through `lerobot-eval` (D-023).
+- **Decision:**
+  - [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py) reimplements only the network: vision tower, connector, the 16-layer VLM prefix with its K/V cache, the action expert and the Euler loop. Parameter names mirror the checkpoint, so weights load strictly.
+  - [`vla/mlx_backend.py`](../vla/mlx_backend.py) converts the loaded lerobot policy's own parameters (so `--precision` carries over) and replaces `VLAFlowMatching.sample_actions`. lerobot keeps processors, image resizing, tokenization, noise sampling (the same torch RNG stream as PyTorch runs) and post-processing, on the CPU. `vla/libero_eval.py --backend mlx` selects it.
+  - Numerics follow lerobot's `native` mode on CPU/CUDA, including details that are easy to miss: RoPE wavelength 10 000 (lerobot's `apply_rope`, not the config's 100 000), the BF16-rounded image scale `sqrt(960)`, FP32-promoted layer-0 residual, the timestep rounded to FP32 before the FP64 sinusoid, and GELU/SiLU/LayerNorm evaluated in FP32 and rounded once to BF16, as PyTorch does. Without the last point MLX rounds after each primitive, and the vision MLP's error was 1.4x PyTorch's.
+  - The last VLM layer's attention and MLP are skipped: only its K/V are ever read.
+  - Correctness is checked by [`vla/mlx_parity.py`](../vla/mlx_parity.py) against a PyTorch FP32 reference, stage by stage: image features, prefix K/V on valid tokens, and the velocity at every denoising step with all backends evaluated at the same reference x_t (teacher forcing). MLX must stay within 1.5x of PyTorch-native's own error; on seeds 0, 3 and 5 it is within 1.3x and mostly at 1.0x.
+- **Alternatives considered:**
+  - Porting through mlx-vlm's SmolVLM. It covers the VLM but not the expert, the cross-attention to projected K/V, or lerobot's RoPE, so most of the model would still be custom.
+  - Comparing closed-loop actions. On random (out-of-distribution) inputs, BF16 trajectories end ~10% apart for some seeds even between lerobot's own BF16 runs on MPS and on CPU (seed 3: CPU 10%, MPS 0.5%; MLX 10% on 3 of 8 seeds), while a 1e-3 noise perturbation moves FP32 output by under 0.1%. Closed-loop error therefore measures sensitivity to the BF16 rounding pattern, not implementation error; it is printed for information only. Task success over the LIBERO protocol is the end-to-end check.
+  - Padding rows in prefix K/V comparisons. Their queries are fully masked: PyTorch softmaxes over `finfo.min` (uniform weights) and MLX's fused kernel does something else. They are masked as keys everywhere downstream, so they are excluded from the comparison.
+- **Consequences:**
+  - Real-time chunking, image special tokens and fixed prefix padding are not ported and raise errors.
+  - MLX records report `mlx_peak_memory_mib`, a true peak for the network only. lerobot's CPU copy of the policy is not counted.
+  - The PyTorch MPS reference computes the timestep embedding in FP32 (`get_safe_dtype`), unlike CPU/CUDA. The port follows CPU/CUDA; the difference is under 1.4e-4 and does not change parity.

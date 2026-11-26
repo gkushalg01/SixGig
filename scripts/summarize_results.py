@@ -28,6 +28,8 @@ def row(path: Path) -> list[str]:
     success = task.get("success_rate")
     memory_mib = metrics.get("torch_max_memory_allocated_mib")
     if memory_mib is None:
+        memory_mib = metrics.get("mlx_peak_memory_mib")
+    if memory_mib is None:
         memory_mib = metrics.get("torch_mps_current_memory_allocated_mib")
     return [
         rec.get("name", path.stem),

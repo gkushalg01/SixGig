@@ -4,6 +4,8 @@ Runs lerobot's own `lerobot-eval` pipeline unchanged (same envs, seeds and proce
 with two hooks on the policy it builds:
 
 * the policy is cast to the requested precision (vla/precision.py);
+* with `--backend mlx`, the network runs in MLX on weights converted from that policy
+  (vla/mlx_backend.py), while lerobot keeps pre/post-processing on the CPU;
 * every action-chunk inference (`_get_action_chunk`) is timed with device syncs on both sides.
 
 After the evaluation, a controlled microbenchmark replays the first real LIBERO
@@ -23,6 +25,7 @@ Examples:
     python -m vla.libero_eval --precision native --suites libero_spatial --task-ids 0 --episodes 2 --results-suite tmp/dev
     python -m vla.libero_eval --precision fp16 --latency-only
     python -m vla.libero_eval --precision native --policy-override num_steps=5 --latency-only --results-suite tmp/dev
+    python -m vla.libero_eval --backend mlx --precision native --latency-only --results-suite tmp/dev
 """
 
 from __future__ import annotations
@@ -95,20 +98,35 @@ def build_argv(args, output_dir: Path) -> list[str]:
     return argv
 
 
-def _device_synchronize(torch, device: str):
-    return torch.cuda.synchronize if device == "cuda" else torch.mps.synchronize
+def _device_synchronize(torch, accel: str):
+    if accel == "mlx":
+        import mlx.core as mx
+
+        return mx.synchronize
+    return torch.cuda.synchronize if accel == "cuda" else torch.mps.synchronize
 
 
-def _reset_peak_memory_stats(torch, device: str) -> None:
-    if device == "cuda":
+def _reset_peak_memory_stats(torch, accel: str) -> None:
+    if accel == "cuda":
         torch.cuda.reset_peak_memory_stats()
+    elif accel == "mlx":
+        import mlx.core as mx
+
+        mx.reset_peak_memory()
 
 
-def _device_memory_metrics(torch, device: str) -> dict:
-    if device == "cuda":
+def _device_memory_metrics(torch, accel: str) -> dict:
+    if accel == "cuda":
         return {
             "torch_max_memory_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
             "torch_max_memory_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
+        }
+    if accel == "mlx":
+        import mlx.core as mx
+
+        return {
+            "mlx_peak_memory_mib": mx.get_peak_memory() / 2**20,
+            "mlx_active_memory_mib": mx.get_active_memory() / 2**20,
         }
     return {
         "torch_mps_current_memory_allocated_mib": torch.mps.current_allocated_memory() / 2**20,
@@ -116,16 +134,23 @@ def _device_memory_metrics(torch, device: str) -> dict:
     }
 
 
+MEMORY_MEASUREMENT = {
+    "cuda": "CUDA peak allocated/reserved",
+    "mps": "MPS current and driver-allocated memory at record time (no peak counter)",
+    "mlx": "MLX peak and active memory (MLX network only; lerobot's CPU-side copy of the policy is not counted)",
+}
+
+
 def run(args) -> list[Path]:
     import torch
     import lerobot.scripts.lerobot_eval as le
 
-    if args.device == "cuda" and not torch.cuda.is_available():
+    if args.accel == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available")
-    if args.device == "mps" and not torch.backends.mps.is_available():
+    if args.accel == "mps" and not torch.backends.mps.is_available():
         raise RuntimeError("MPS was requested but is not available")
 
-    synchronize = _device_synchronize(torch, args.device)
+    synchronize = _device_synchronize(torch, args.accel)
     precision = PRECISIONS[args.precision]
     state: dict = {"record": True, "samples_ms": [], "captured": None, "policy": None}
 
@@ -138,6 +163,10 @@ def run(args) -> list[Path]:
         apply_precision(policy, precision)
         state["model"] = describe_model(policy)
         state["policy"] = policy
+        if args.backend == "mlx":
+            from . import mlx_backend
+
+            mlx_backend.install(policy, mlx_backend.load_mlx_policy(policy))
         inner = policy._get_action_chunk
 
         def timed_chunk(batch, **kw):
@@ -171,6 +200,7 @@ def run(args) -> list[Path]:
     argv = build_argv(args, lerobot_dir)
     params = {
         "policy": args.policy,
+        "backend": args.backend,
         "device": args.device,
         "revision": args.revision,
         "precision": precision.name,
@@ -183,16 +213,12 @@ def run(args) -> list[Path]:
         "max_episode_steps": args.max_episode_steps,
         "policy_overrides": args.policy_overrides,
         "mujoco_gl": os.environ.get("MUJOCO_GL"),
-        "memory_measurement": (
-            "CUDA peak allocated/reserved"
-            if args.device == "cuda"
-            else "MPS current and driver-allocated memory at record time (no peak counter)"
-        ),
+        "memory_measurement": MEMORY_MEASUREMENT[args.accel],
         "lerobot_argv": argv[1:],
     }
     paths = []
 
-    _reset_peak_memory_stats(torch, args.device)
+    _reset_peak_memory_stats(torch, args.accel)
     name = f"smolvla_libero_eval_{args.variant}"
     with Benchmark(name, suite=args.results_suite, params=params) as b:
         sys.argv = argv
@@ -223,7 +249,7 @@ def run(args) -> list[Path]:
             }
         )
         synchronize()
-        b.metrics.update(_device_memory_metrics(torch, args.device))
+        b.metrics.update(_device_memory_metrics(torch, args.accel))
         b.metrics["per_task"] = [
             {"suite": t["task_group"], "task_id": t["task_id"], "successes": sum(map(bool, t["metrics"]["successes"])), "episodes": len(t["metrics"]["successes"])}
             for t in info.get("per_task", [])
@@ -248,6 +274,7 @@ def microbenchmark(args, state: dict, precision) -> Path:
     cfg = policy.config
     params = {
         "policy": args.policy,
+        "backend": args.backend,
         "device": args.device,
         "revision": args.revision,
         "precision": precision.name,
@@ -258,15 +285,11 @@ def microbenchmark(args, state: dict, precision) -> Path:
         "n_action_steps": cfg.n_action_steps,
         "denoise_steps": cfg.num_steps,
         "policy_overrides": args.policy_overrides,
-        "memory_measurement": (
-            "CUDA peak allocated/reserved"
-            if args.device == "cuda"
-            else "MPS current and driver-allocated memory at record time (no peak counter)"
-        ),
+        "memory_measurement": MEMORY_MEASUREMENT[args.accel],
     }
-    synchronize = _device_synchronize(torch, args.device)
+    synchronize = _device_synchronize(torch, args.accel)
     synchronize()
-    _reset_peak_memory_stats(torch, args.device)
+    _reset_peak_memory_stats(torch, args.accel)
     with Benchmark(f"smolvla_chunk_latency_{args.variant}", suite=args.results_suite, params=params) as b:
         def infer():
             # Same grad mode as lerobot's rollout loop.
@@ -288,14 +311,20 @@ def microbenchmark(args, state: dict, precision) -> Path:
                 "model": state["model"],
             }
         )
-        b.metrics.update(_device_memory_metrics(torch, args.device))
+        b.metrics.update(_device_memory_metrics(torch, args.accel))
     return b.output_path
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--precision", choices=list(PRECISIONS), required=True)
-    parser.add_argument("--device", choices=("cuda", "mps"), default="cuda")
+    parser.add_argument("--device", choices=("cuda", "mps"), default="cuda", help="PyTorch backend device")
+    parser.add_argument(
+        "--backend",
+        choices=("torch", "mlx"),
+        default="torch",
+        help="mlx: run the network in MLX on Apple silicon; lerobot's processing stays on the CPU",
+    )
     parser.add_argument("--policy", default=POLICY_ID)
     parser.add_argument("--revision", default=POLICY_REVISION, help="Hub revision; empty string for latest")
     parser.add_argument("--suites", default=LIBERO_SUITES, help="comma-separated LIBERO suites")
@@ -317,7 +346,11 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--tag", default=None, help="record-name suffix (default: built from the overrides)")
     args = parser.parse_args(argv)
-    if args.device == "mps" and args.precision == "tf32":
+    if args.backend == "mlx":
+        args.device, args.accel = "cpu", "mlx"
+    else:
+        args.accel = args.device
+    if args.accel != "cuda" and args.precision == "tf32":
         parser.error("tf32 precision is only available on CUDA")
 
     args.policy_overrides = {}
@@ -328,7 +361,7 @@ def main(argv=None) -> int:
         args.policy_overrides[key.removeprefix("policy.")] = value
     tag = args.tag if args.tag is not None else "_".join(f"{k}{v}" for k, v in args.policy_overrides.items())
     variant = f"{args.precision}_{tag}" if tag else args.precision
-    args.variant = variant if args.device == "cuda" else f"{args.device}_{variant}"
+    args.variant = variant if args.accel == "cuda" else f"{args.accel}_{variant}"
 
     if args.latency_only:
         # A successful episode can end after 2 chunks, so run enough episodes to exceed the in-loop warm-up.

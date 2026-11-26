@@ -37,7 +37,8 @@ Terms for everything this project implements or depends on. Each entry says what
 - **Strongly typed network:** a TensorRT network whose layer precisions follow the declared tensor types instead of being chosen by the builder. Used for all engines; see D-017.
 - **TensorRT network API:** building a TensorRT network layer by layer in code (matrix multiply, elementwise, activation) rather than importing ONNX. Used by the Phase 0 smoke test.
 - **`torch.compile`:** PyTorch's just-in-time compiler. It is the fallback when TensorRT export fails.
-- **MLX:** Apple's array framework for Apple-silicon unified memory. Used for the VLA port and the VLM planner on the Mac.
+- **MLX:** Apple's array framework for Apple-silicon unified memory. Used for the VLA port and the VLM planner on the Mac. The SmolVLA port is in [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py) (D-025).
+- **Teacher forcing (parity check):** evaluating two implementations of one denoising step at the same input x_t, taken from a reference trajectory, instead of letting each follow its own trajectory. It isolates per-step implementation error from the flow's sensitivity to small differences. Used by `vla/mlx_parity.py`.
 - **Pareto frontier:** the set of configurations where no other configuration is better on every axis at once. Here the axes are task success, latency and VRAM. It is the headline chart of Phase 1.
 
 ## Control and planning
