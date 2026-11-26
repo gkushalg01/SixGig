@@ -137,7 +137,7 @@ def _device_memory_metrics(torch, accel: str) -> dict:
 MEMORY_MEASUREMENT = {
     "cuda": "CUDA peak allocated/reserved",
     "mps": "MPS current and driver-allocated memory at record time (no peak counter)",
-    "mlx": "MLX peak and active memory (MLX network only; lerobot's CPU-side copy of the policy is not counted)",
+    "mlx": "MLX peak (reset after weight conversion) and active memory; MLX network only, lerobot's CPU-side copy of the policy is not counted",
 }
 
 
@@ -164,9 +164,15 @@ def run(args) -> list[Path]:
         state["model"] = describe_model(policy)
         state["policy"] = policy
         if args.backend == "mlx":
+            import mlx.core as mx
+
             from . import mlx_backend
 
-            mlx_backend.install(policy, mlx_backend.load_mlx_policy(policy))
+            mlx_model = mlx_backend.load_mlx_policy(policy)
+            mlx_backend.install(policy, mlx_model)
+            state["mlx_compiled"] = mlx_model.compiled
+            # Count resident weights plus inference, not the transient of converting the weights.
+            mx.reset_peak_memory()
         inner = policy._get_action_chunk
 
         def timed_chunk(batch, **kw):
@@ -246,6 +252,7 @@ def run(args) -> list[Path]:
                 "denoise_steps": cfg.num_steps,
                 "model_as_loaded": state["loaded_model"],
                 "model": state["model"],
+                **({"mlx_compiled": state["mlx_compiled"]} if "mlx_compiled" in state else {}),
             }
         )
         synchronize()
@@ -309,6 +316,7 @@ def microbenchmark(args, state: dict, precision) -> Path:
                 "chunks_per_s_p50": 1.0 / p50_s,
                 "actions_per_s_p50": cfg.chunk_size / p50_s,
                 "model": state["model"],
+                **({"mlx_compiled": state["mlx_compiled"]} if "mlx_compiled" in state else {}),
             }
         )
         b.metrics.update(_device_memory_metrics(torch, args.accel))

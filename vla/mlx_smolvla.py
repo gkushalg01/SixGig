@@ -338,8 +338,13 @@ class Expert(nn.Module):
 class PrefixState:
     """Everything the denoising loop needs from one observation."""
 
-    keys: list[mx.array]  # per layer, post-RoPE [B, P, KV, D]
+    keys: list[mx.array]  # per VLM layer, post-RoPE [B, P, KV, D]
     values: list[mx.array]
+    # Per expert layer: the prefix K/V as the expert consumes them. Self-attention layers use
+    # the VLM's K/V as is; cross-attention layers see them through the expert's own K/V
+    # projections, which do not depend on the denoising step and are applied once per chunk.
+    expert_keys: list[mx.array]
+    expert_values: list[mx.array]
     self_mask: mx.array  # [B, chunk, P + chunk]
     cross_mask: mx.array  # [B, chunk, P]
     self_rope: tuple[mx.array, mx.array]
@@ -359,6 +364,22 @@ class SmolVLAMLX(nn.Module):
         self.action_out_proj = nn.Linear(cfg.expert_width, cfg.max_action_dim)
         self.action_time_mlp_in = nn.Linear(cfg.expert_width * 2, cfg.expert_width)
         self.action_time_mlp_out = nn.Linear(cfg.expert_width, cfg.expert_width)
+        self.compiled = False
+        self._embed_images, self._prefix_layers = self.embed_images, self.prefix_layers
+        self._expert_kv, self._velocity = self.expert_kv, self.velocity_arrays
+
+    def compile(self) -> "SmolVLAMLX":
+        """Trace the device work with mx.compile, which fuses elementwise kernels.
+
+        Outputs are bit-identical to eager execution. Shapes are fixed for a given camera count
+        and language length, so each function is traced once, on the first chunk.
+        """
+        self._embed_images = mx.compile(self.embed_images)
+        self._prefix_layers = mx.compile(self.prefix_layers)
+        self._expert_kv = mx.compile(self.expert_kv)
+        self._velocity = mx.compile(self.velocity_arrays)
+        self.compiled = True
+        return self
 
     # ---- loading
 
@@ -384,13 +405,76 @@ class SmolVLAMLX(nn.Module):
         mx.eval(model.parameters())
         return model
 
-    # ---- forward
+    # ---- device work (pure functions of arrays, so mx.compile can trace them)
 
     def embed_images(self, images: mx.array) -> mx.array:
         """images [N, 3, H, W] in [-1, 1] -> [N, 64, 960] scaled like lerobot's embed_prefix."""
         feats = self.connector(self.vision_model(images.astype(self.vision_model.post_layernorm.weight.dtype)))
         # lerobot multiplies by torch.tensor(sqrt(dim), dtype=bf16), i.e. a BF16-rounded constant.
         return feats * mx.array(feats.shape[-1] ** 0.5, dtype=feats.dtype)
+
+    def prefix_layers(self, x: mx.array, mask: mx.array, cos: mx.array, sin: mx.array) -> tuple[list, list]:
+        """The VLM layers over the prefix embeddings; returns per-layer post-RoPE K and V."""
+        cfg = self.cfg
+        dtype = self.text_model.layers[0].self_attn.q_proj.weight.dtype
+        keys, values = [], []
+        last = len(self.text_model.layers) - 1
+        for i, layer in enumerate(self.text_model.layers):
+            h = layer.input_layernorm(x).astype(dtype)
+            shape = (*h.shape[:2], -1, cfg.head_dim)
+            q = apply_rope(layer.self_attn.q_proj(h).reshape(shape), cos, sin)
+            k = apply_rope(layer.self_attn.k_proj(h).reshape(shape), cos, sin)
+            v = layer.self_attn.v_proj(h).reshape(shape)
+            keys.append(k)
+            values.append(v)
+            if i == last:
+                break  # the last layer's output is never read; only its K/V are
+            x = layer.finish(attention(q, k, v, mask), x, dtype)
+        return keys, values
+
+    def expert_kv(self, keys: list, values: list) -> tuple[list, list]:
+        """Prefix K/V as each expert layer consumes them (see PrefixState)."""
+        cfg = self.cfg
+        expert_keys, expert_values = [], []
+        for i, layer in enumerate(self.lm_expert.layers):
+            k, v = keys[i], values[i]
+            if i % cfg.self_attn_every_n_layers != 0:
+                b, p = k.shape[:2]
+                k = layer.self_attn.k_proj(k.reshape(b, p, -1)).reshape(b, p, -1, cfg.head_dim)
+                v = layer.self_attn.v_proj(v.reshape(b, p, -1)).reshape(b, p, -1, cfg.head_dim)
+            expert_keys.append(k)
+            expert_values.append(v)
+        return expert_keys, expert_values
+
+    def velocity_arrays(
+        self, expert_keys, expert_values, self_mask, cross_mask, self_cos, self_sin, cross_cos, cross_sin, x_t, time_emb
+    ) -> mx.array:
+        """One denoising step: predicted velocity [B, chunk, max_action_dim] in FP32."""
+        cfg = self.cfg
+        action_emb = self.action_in_proj(x_t)
+        time_emb = mx.broadcast_to(time_emb[None, None, :], action_emb.shape)
+        x = self.action_time_mlp_out(nn.silu(self.action_time_mlp_in(mx.concatenate([action_emb, time_emb], axis=-1))))
+
+        dtype = self.lm_expert.layers[0].self_attn.q_proj.weight.dtype
+        for i, layer in enumerate(self.lm_expert.layers):
+            h = layer.input_layernorm(x).astype(dtype)
+            shape = (*h.shape[:2], -1, cfg.head_dim)
+            q = layer.self_attn.q_proj(h).reshape(shape)
+            k, v = expert_keys[i], expert_values[i]
+            if i % cfg.self_attn_every_n_layers == 0:
+                q = apply_rope(q, self_cos, self_sin)
+                k = mx.concatenate([k, apply_rope(layer.self_attn.k_proj(h).reshape(shape), self_cos, self_sin)], axis=1)
+                v = mx.concatenate([v, layer.self_attn.v_proj(h).reshape(shape)], axis=1)
+                mask = self_mask
+            else:
+                q = apply_rope(q, cross_cos, cross_sin)
+                mask = cross_mask
+            x = layer.finish(attention(q, k, v, mask), x, dtype)
+
+        out = self.lm_expert.norm(x).astype(mx.float32)
+        return self.action_out_proj(out)
+
+    # ---- host-side orchestration
 
     def prefix(
         self,
@@ -407,7 +491,7 @@ class SmolVLAMLX(nn.Module):
         cfg = self.cfg
         b = state.shape[0]
         n_cams = len(images)
-        img_emb = self.embed_images(mx.concatenate(images, axis=0))  # [n_cams*B, T, W]
+        img_emb = self._embed_images(mx.concatenate(images, axis=0))  # [n_cams*B, T, W]
         tokens_per_img = img_emb.shape[1]
         img_emb = img_emb.reshape(n_cams, b, tokens_per_img, -1)
 
@@ -426,24 +510,9 @@ class SmolVLAMLX(nn.Module):
         )
         att = np.zeros_like(pad, dtype=np.int32)
         att[:, -1] = 1  # image and language tokens do not attend to the state token
-        prefix_mask = mx.array(make_att_2d_masks(pad, att))
         positions = np.cumsum(pad, axis=1) - 1
-        cos, sin = rope_tables(positions, cfg.head_dim)
-
-        dtype = self.text_model.layers[0].self_attn.q_proj.weight.dtype
-        keys, values = [], []
-        last = len(self.text_model.layers) - 1
-        for i, layer in enumerate(self.text_model.layers):
-            h = layer.input_layernorm(x).astype(dtype)
-            shape = (*h.shape[:2], -1, cfg.head_dim)
-            q = apply_rope(layer.self_attn.q_proj(h).reshape(shape), cos, sin)
-            k = apply_rope(layer.self_attn.k_proj(h).reshape(shape), cos, sin)
-            v = layer.self_attn.v_proj(h).reshape(shape)
-            keys.append(k)
-            values.append(v)
-            if i == last:
-                break  # the last layer's output is never read; only its K/V are
-            x = layer.finish(attention(q, k, v, prefix_mask), x, dtype)
+        keys, values = self._prefix_layers(x, mx.array(make_att_2d_masks(pad, att)), *rope_tables(positions, cfg.head_dim))
+        expert_keys, expert_values = self._expert_kv(keys, values)
 
         chunk = cfg.chunk_size
         prefix_len = pad.shape[1]
@@ -453,6 +522,8 @@ class SmolVLAMLX(nn.Module):
         return PrefixState(
             keys=keys,
             values=values,
+            expert_keys=expert_keys,
+            expert_values=expert_values,
             self_mask=mx.array(np.concatenate([prefix_pad_2d, causal], axis=2)),
             cross_mask=mx.array(np.ascontiguousarray(prefix_pad_2d)),
             self_rope=rope_tables(offsets + np.arange(chunk)[None, :], cfg.head_dim),
@@ -461,33 +532,9 @@ class SmolVLAMLX(nn.Module):
 
     def velocity(self, ps: PrefixState, x_t: mx.array, time_emb: mx.array) -> mx.array:
         """One denoising step: predicted velocity [B, chunk, max_action_dim] in FP32."""
-        cfg = self.cfg
-        action_emb = self.action_in_proj(x_t)
-        time_emb = mx.broadcast_to(time_emb[None, None, :], action_emb.shape)
-        x = self.action_time_mlp_out(nn.silu(self.action_time_mlp_in(mx.concatenate([action_emb, time_emb], axis=-1))))
-
-        dtype = self.lm_expert.layers[0].self_attn.q_proj.weight.dtype
-        for i, layer in enumerate(self.lm_expert.layers):
-            h = layer.input_layernorm(x).astype(dtype)
-            shape = (*h.shape[:2], -1, cfg.head_dim)
-            q = layer.self_attn.q_proj(h).reshape(shape)
-            if i % cfg.self_attn_every_n_layers == 0:
-                q = apply_rope(q, *ps.self_rope)
-                k = apply_rope(layer.self_attn.k_proj(h).reshape(shape), *ps.self_rope)
-                v = layer.self_attn.v_proj(h).reshape(shape)
-                k = mx.concatenate([ps.keys[i], k], axis=1)
-                v = mx.concatenate([ps.values[i], v], axis=1)
-                mask = ps.self_mask
-            else:
-                q = apply_rope(q, *ps.cross_rope)
-                pk, pv = ps.keys[i], ps.values[i]
-                k = layer.self_attn.k_proj(pk.reshape(*pk.shape[:2], -1)).reshape(*pk.shape[:2], -1, cfg.head_dim)
-                v = layer.self_attn.v_proj(pv.reshape(*pv.shape[:2], -1)).reshape(*pv.shape[:2], -1, cfg.head_dim)
-                mask = ps.cross_mask
-            x = layer.finish(attention(q, k, v, mask), x, dtype)
-
-        out = self.lm_expert.norm(x).astype(mx.float32)
-        return self.action_out_proj(out)
+        return self._velocity(
+            ps.expert_keys, ps.expert_values, ps.self_mask, ps.cross_mask, *ps.self_rope, *ps.cross_rope, x_t, time_emb
+        )
 
     def sample_actions(
         self,

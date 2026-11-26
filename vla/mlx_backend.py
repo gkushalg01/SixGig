@@ -28,8 +28,11 @@ def torch_to_mlx(t: torch.Tensor) -> mx.array:
     return mx.array(t.numpy())
 
 
-def load_mlx_policy(policy) -> SmolVLAMLX:
-    """Build the MLX network from a lerobot SmolVLAPolicy's current parameters."""
+def load_mlx_policy(policy, compile: bool = True) -> SmolVLAMLX:
+    """Build the MLX network from a lerobot SmolVLAPolicy's current parameters.
+
+    `compile` fuses kernels with mx.compile; outputs are bit-identical either way.
+    """
     model = SmolVLAMLX(SmolVLAMLXConfig.from_policy_config(policy.config))
     weights = [
         (key, torch_to_mlx(value))
@@ -38,7 +41,7 @@ def load_mlx_policy(policy) -> SmolVLAMLX:
     ]
     model.load_weights(weights, strict=True)
     mx.eval(model.parameters())
-    return model
+    return model.compile() if compile else model
 
 
 def to_mlx_inputs(images, img_masks, lang_tokens, lang_masks, state) -> dict:

@@ -55,3 +55,29 @@ def test_patch_embedding_matches_strided_conv():
     patch.weight = mx.array(conv.weight.detach().numpy())
     patch.bias = mx.array(conv.bias.detach().numpy())
     np.testing.assert_allclose(np.array(patch(mx.array(pixels))), expected, rtol=1e-4, atol=1e-5)
+
+
+def test_compiled_policy_is_bit_identical_to_eager():
+    cfg = ms.SmolVLAMLXConfig(
+        vision_width=32, vision_layers=2, vision_heads=2, vision_mlp=64, image_size=64, patch_size=16, scale_factor=2,
+        text_width=48, text_layers=4, text_mlp=96, num_heads=3, num_kv_heads=1, head_dim=16,
+        expert_width=36, expert_mlp=72, vocab_size=100, chunk_size=5, num_steps=3,
+    )
+    mx.random.seed(0)
+    model = ms.SmolVLAMLX(cfg)
+    model.set_dtype(mx.bfloat16)
+    for proj in ("state_proj", "action_in_proj", "action_out_proj", "action_time_mlp_in", "action_time_mlp_out"):
+        getattr(model, proj).set_dtype(mx.float32)
+    rng = np.random.default_rng(0)
+    inputs = dict(
+        images=[mx.array(rng.uniform(-1, 1, (1, 3, 64, 64)).astype(np.float32)) for _ in range(2)],
+        img_masks=np.ones((1, 2), dtype=bool),
+        lang_tokens=mx.array(rng.integers(0, 100, (1, 6))),
+        lang_masks=np.array([[True, True, True, True, False, False]]),
+        state=mx.array(rng.normal(size=(1, 32)).astype(np.float32)),
+        noise=mx.array(rng.normal(size=(1, 5, 32)).astype(np.float32)),
+    )
+    eager = np.array(model.sample_actions(**inputs))
+    compiled = np.array(model.compile().sample_actions(**inputs))
+    assert np.isfinite(eager).all()
+    np.testing.assert_array_equal(compiled, eager)

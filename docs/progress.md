@@ -51,6 +51,28 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 
 ## Log
 
+### 2026-11-27: MLX optimization 1: compiled graph, bit-identical
+
+**Done**
+
+- **Profiled** one chunk of the MLX network (`sample_actions`, 170 ms eager): vision tower and connector 88 ms (51%), VLM prefix 15 ms (9%), 10 expert steps of 7 ms (41%). lerobot's CPU-side image resizing and the conversion to MLX take under 1 ms, so moving resizing into MLX would gain nothing.
+- **Three changes, all bit-identical to eager output** (checked on the checkpoint and by a unit test):
+  - the cross-attention layers' K/V projections of the prefix do not depend on the denoising step, so they run once per chunk instead of 10 times (lerobot recomputes them every step): 170.9 -> 167.9 ms;
+  - `mx.compile` of the expert step, which is bound by kernel launches (50 tokens per step): -> 156.5 ms;
+  - `mx.compile` of the vision tower and the VLM prefix, which also fuses the FP32-then-round GELU/LayerNorm (D-025) into single kernels: -> 148.1 ms, p99 148.4 ms. Peak memory falls from 2000 to 1433 MiB because intermediates are no longer materialized.
+- The evaluator resets MLX's peak counter after converting the weights and records `mlx_compiled`.
+
+**Found**
+
+- **The vision tower is at the GPU's compute roofline.** Measured MLX matmul throughput on this M4 Pro is 5.3 TFLOPS in BF16 and FP16 (4.8 in FP32) at the vision tower's shapes. The compiled tower does about 430 GFLOP (348 in projections and MLPs, 77 in attention over 2 x 1024 tokens) in 80 ms, about 5.4 TFLOPS. FP16 instead of BF16 is no faster.
+- **Weight quantization does not help speed here.** At the vision tower's 2048 rows, 8- and 4-bit quantized matmuls are 7-10% slower than BF16 (dequantization overhead on compute-bound work). The expert's 720-wide inputs are not divisible by MLX's quantization group sizes (32/64/128), so its main projections cannot be quantized at all. Quantization stays a memory-footprint option only.
+
+**Next**
+
+- Full 400-episode run with the compiled graph. Since outputs are bit-identical and LIBERO is seeded, success should reproduce 259/400 exactly.
+- Then `num_steps=5` on MLX, which removes half of the expert's 41%, for comparison with the RTX result (64.5% at 91.3 ms).
+
+
 ### 2026-11-27: SmolVLA ported to MLX
 
 **Done**
@@ -77,11 +99,11 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 
   Records: [`smolvla_libero_eval_mlx_native-20261127T024335.json`](../results/phase1/smolvla_libero_eval_mlx_native-20261127T024335.json), [`smolvla_chunk_latency_mlx_native-20261127T031747.json`](../results/phase1/smolvla_chunk_latency_mlx_native-20261127T031747.json).
 - Success matches PyTorch within noise, which is the end-to-end confirmation that closed-loop parity cannot give (see Found). MLX is 1.12x faster than MPS in the loop and 1.17x in the microbenchmark.
-- The 2000 MiB MLX peak includes a transient from converting the weights at load time; inference alone peaks at about 1.4 GiB on top of nothing else (775 MiB of weights stay resident). Later runs reset the peak after loading.
+- The 2000 MiB MLX peak comes from eager inference materializing intermediates (775 MiB of weights stay resident); see the next entry for the compiled graph.
 
 **Next**
 
-- Optimize on MLX, each step as its own 400-episode record: `mx.compile` of the denoising step, image resizing in MLX instead of lerobot's CPU path (about 10 ms of the 185), 8- and 4-bit weight quantization, and `num_steps=5` for comparison with the RTX result.
+- Optimize on MLX (next entry).
 
 
 ### 2026-11-19: Mac environment and MPS baseline
