@@ -13,7 +13,7 @@ The next session starts from this list. Everything below it is history. Frequent
    - `n_action_steps` below 50 (try 25 and 10), which may also raise success (D-021);
    - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port runs through `--backend mlx` and passes the parity check (D-025); the full 400-episode MLX run is the next record. Then optimize on MLX (`mx.compile`, quantization, moving image resizing off the CPU). See the latest log entry and **Mac plan** below.
+5. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-025) scored 64.8% over 400 episodes at 185.2 ms in-loop p50, 1.12x faster than MPS. Next on the Mac: optimize on MLX (`mx.compile`, quantization, moving image resizing off the CPU). See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
 
@@ -25,7 +25,8 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 |------|----------|------------|----------------------------|
 | **Done 2026-11-19** | Created the `sixgig` environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml); MPS, MLX, MuJoCo `cgl` rendering and harness tests pass | Nothing | Environment versions recorded in the log below |
 | **Done 2026-11-19** | Ran the full 400-episode SmolVLA baseline on PyTorch MPS: 64.0% success, 206.5 ms in-loop p50, 879 MiB current allocated memory | MPS evaluator and `cgl` rendering support | Records in [`results/phase1/`](../results/phase1/) |
-| **In progress 2026-11-27** | Port SmolVLA to MLX (Phase 1 step 3), D-025: network ported and parity-checked; compare success and latency with MPS and with the RTX | Mac baseline | MLX records for the Pareto chart |
+| **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-025): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
+| Next | Optimize on MLX: `mx.compile`, 8- and 4-bit quantization, image resizing in MLX instead of on the CPU, fewer denoising steps | MLX port | MLX points for the Pareto chart |
 | Before Phase 3 (can be done any time) | Install ROS 2 Jazzy from RoboStack into the Mac environment and check `ros2 topic list` (D-010) | Mac environment | Whether D-010 holds on macOS, or Phase 3 falls back to Zenoh |
 | Before Phase 3 | Connect the two machines with a wired LAN cable or adapter and measure round-trip time with `ping` | Nothing | Network latency for the Phase 3 budget (D-011) |
 | Phase 3 | Run the MuJoCo sim, camera rendering and the MLX planner on the Mac, talking to the RTX laptop | Phase 1 optimization, Phase 2 CUDA MPPI | — |
@@ -42,7 +43,7 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Set up the Mac environment | 0 | Done 2026-11-19 | — |
 | Baseline a small VLA | 1 | Done | — |
 | Optimize VLA inference | 1 | In progress | — |
-| Port the VLA to MLX | 1 | In progress: ported, parity passes, full run pending | — |
+| Port the VLA to MLX | 1 | Done; MLX optimization in progress | — |
 | Build the CUDA MPPI controller | 2 | Pending | ROS 2 (for the node only; the CUDA library can start now) |
 | Integrate the dual-machine stack | 3 | Pending | VLA optimization, CUDA MPPI, Mac environment |
 | GPU perception pipeline (stretch) | Stretch | Pending | Environment and harness |
@@ -66,9 +67,21 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 - **Closed-loop actions are not a parity test** on random inputs: lerobot's own BF16 model on CPU ends 10% away from FP32 on seed 3 while MPS ends 0.5% away, and MLX ends ~10% away on 3 of 8 seeds. Per-step (teacher-forced) errors match PyTorch on every seed. Task success is the end-to-end check.
 - MLX reports a real peak: about 1.4 GiB for the network in a standalone run, versus no peak counter on MPS.
 
+- **Full run** from commit `cfa9e05` with a clean tree, 34 minutes (5.1 s per episode):
+
+| Backend (native precision, 10 steps) | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | In-loop p50 / p99 | Microbenchmark p50 / p99 | Memory |
+|---|---|---|---|---|---|---|
+| PyTorch MPS | 64.0% (256) | 59.2-68.6% | 57 / 67 / 82 / 50% | 206.5 / 224.6 ms | 205.7 / 216.4 ms | 879 MiB current |
+| MLX | 64.8% (259) | 59.9-69.3% | 64 / 67 / 77 / 51% | 185.2 / 193.5 ms | 175.2 / 177.0 ms | 2000 MiB peak, 775 MiB active |
+| RTX 4050 CUDA (reference) | 63.5% (254) | | | 142.6 / 158.3 ms | 145.9 / 147.9 ms | 924 MiB peak |
+
+  Records: [`smolvla_libero_eval_mlx_native-20261127T024335.json`](../results/phase1/smolvla_libero_eval_mlx_native-20261127T024335.json), [`smolvla_chunk_latency_mlx_native-20261127T031747.json`](../results/phase1/smolvla_chunk_latency_mlx_native-20261127T031747.json).
+- Success matches PyTorch within noise, which is the end-to-end confirmation that closed-loop parity cannot give (see Found). MLX is 1.12x faster than MPS in the loop and 1.17x in the microbenchmark.
+- The 2000 MiB MLX peak includes a transient from converting the weights at load time; inference alone peaks at about 1.4 GiB on top of nothing else (775 MiB of weights stay resident). Later runs reset the peak after loading.
+
 **Next**
 
-- Run the full 400-episode MLX baseline and compare success with PyTorch MPS (64.0%).
+- Optimize on MLX, each step as its own 400-episode record: `mx.compile` of the denoising step, image resizing in MLX instead of lerobot's CPU path (about 10 ms of the 185), 8- and 4-bit weight quantization, and `num_steps=5` for comparison with the RTX result.
 
 
 ### 2026-11-19: Mac environment and MPS baseline
