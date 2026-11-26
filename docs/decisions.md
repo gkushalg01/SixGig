@@ -323,6 +323,7 @@ Status values:
   - lerobot also installs `wandb`, which brings in `cwevals`, an evaluation client from CoreWeave. Neither is used by this project.
   - Revision `a24f1f3804` is the Hub PR #1 fix that corrected the state width (6 to 8) and camera metadata. It is the latest commit on `main` as of 2026-11-18.
   - Measured success under lerobot's documented protocol is 63.5%, well below the SmolVLA paper's LIBERO numbers (around 87% average). The rename map and policy settings match the checkpoint's `train_config.json` (chunk size 50, `n_action_steps` 50, 10 denoising steps), and no lerobot-published number for this checkpoint was found. Phase 1 measures changes relative to this baseline. Executing fewer actions per chunk, as lerobot's Pi0.5 reproduction does with `n_action_steps=10`, is a candidate to test.
+  - **Measured 2026-11-27:** with 3 denoising steps, `n_action_steps=25` raises success from 63.0% to 76.8% (paired p = 1.7e-08, D-026). More than half of the gap to the paper comes from open-loop execution of the full 50-action chunk, not the setup.
 
 ## D-022: Precision modes convert by stored dtype
 

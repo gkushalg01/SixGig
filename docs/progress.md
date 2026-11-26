@@ -10,7 +10,7 @@ The next session starts from this list. Everything below it is history. Frequent
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
 3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order, cheapest first:
    - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
-   - `n_action_steps` below 50 on top of 3 steps: `--policy-override num_steps=3 --policy-override n_action_steps=25`, then `=10`. This may raise success (D-021). Per-chunk latency should not change, but chunks are predicted 2× or 5× as often;
+   - `n_action_steps` below 50 on top of 3 steps: **25 is done** and raises success to 76.8% (p = 1.7e-08 against 3 steps alone, see the log). Next: `--policy-override num_steps=3 --policy-override n_action_steps=10`. Then pick the working `n_action_steps` (D-025 covers only the step count);
    - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides. The fixed prefix (about 41 ms of the 70 ms) is now the main target.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
 5. **Branches:** RTX work goes on the local branch `rtx`, not pushed (D-027). The Mac has unpushed commits on its `main`. Once they are pushed, merge `rtx` with a merge commit, keeping both sides' log entries.
@@ -50,6 +50,30 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-27: Phase 1 optimization 3: execute 25 actions per chunk instead of 50
+
+**Done**
+
+- Ran the full 400-episode protocol with `num_steps=3` and `n_action_steps=25` in `native` precision, from commit `7212874` with a clean tree, on AC power. 32 minutes (4.7 s per episode). Records: `results/phase1/smolvla_*_native_num_steps3_n_action_steps25-*.json`. This is the first record with per-episode outcomes stored in it (D-026).
+- `compare_paired.py` now prints p-values with two significant figures, so very small values no longer show as `0.00`.
+
+| Variant | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | Paired vs `native_num_steps3` (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Chunk inferences | Peak allocated |
+|---------|-------------------|--------------|--------------------------------|---------------------------------------------------|-------------------|--------------------------|------------------|----------------|
+| `native` (10 steps, 50 actions, baseline) | 63.5% (254) | 58.7 to 68.1% | 61 / 69 / 73 / 51% | not significant, p = 0.89 (previous entry) | 142.6 / 158.3 ms | 145.9 / 147.9 ms | 1,960 | 923 MiB |
+| `native_num_steps3` (50 actions) | 63.0% (252) | 58.2 to 67.6% | 64 / 67 / 72 / 49% | — | 70.4 / 77.3 ms | 66.7 / 68.5 ms | 1,968 | 923 MiB |
+| `native_num_steps3_n_action_steps25` | **76.8%** (307) | 72.4 to 80.6% | 74 / 79 / 86 / 68% | 21 / 76, **p = 1.7e-08** | 72.9 / 77.0 ms | 70.1 / 70.9 ms | 3,381 | 923 MiB |
+
+**Found**
+
+- **Re-planning every 25 actions raises success by 13.8 points**, the first significant change in Phase 1. Against the 10-step baseline it is 21 lost and 74 gained, p = 4.2e-08. The 95% interval no longer overlaps the baseline's. This is consistent with D-021: the checkpoint's own setting of 50 open-loop actions was the main reason for its low score.
+- **Every suite improves**, most of all long-horizon `libero_10` (49 to 68%) and `libero_goal` (72 to 86%). `libero_spatial` task 5 is still 0/10.
+- **Per-chunk latency is unchanged** within noise (72.9 against 70.4 ms in the loop), as expected: the chunk is the same size, it is just executed for half as long. **Inference per episode rises** by about 1.7× (3,381 against 1,968 chunks), less than 2× because successful episodes end earlier. Evaluation wall time even fell slightly, because successes end sooner than the step limit.
+- For a real-time controller this is the trade-off to watch: at 25 actions per chunk, the policy must return within the time 25 actions take to execute, not 50.
+
+**Next**
+
+- See **Resume here** above.
 
 ### 2026-11-27: Phase 1 optimization 2: denoising-step sweep finished, 3 steps chosen
 

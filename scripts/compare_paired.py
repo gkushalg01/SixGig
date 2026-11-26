@@ -54,7 +54,7 @@ def main(argv=None) -> int:
         c = sum(var[k] and not base[k] for k in base)
         print(
             f"{path}: {sum(var.values())}/{len(var)}  base-only={b} variant-only={c} "
-            f"agree={len(base) - b - c}  McNemar exact p={mcnemar_exact(b, c):.2f}"
+            f"agree={len(base) - b - c}  McNemar exact p={mcnemar_exact(b, c):.2g}"
         )
     return 0
 
