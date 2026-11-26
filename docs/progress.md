@@ -13,7 +13,7 @@ The next session starts from this list. Everything below it is history. Frequent
    - `n_action_steps` below 50 (try 25 and 10), which may also raise success (D-021);
    - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-025) scores 64.8% over 400 episodes at 159.5 ms in-loop p50 with the compiled graph, 1.29x faster than MPS. Next on the Mac: `num_steps=5` on MLX. The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). See the latest log entry and **Mac plan** below.
+5. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-025) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS) and 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS). Next on the Mac: run the same overrides as the RTX (`num_steps=3`, `n_action_steps` 25 and 10) so the Pareto chart has matching points. The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
 
@@ -26,7 +26,7 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | **Done 2026-11-19** | Created the `sixgig` environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml); MPS, MLX, MuJoCo `cgl` rendering and harness tests pass | Nothing | Environment versions recorded in the log below |
 | **Done 2026-11-19** | Ran the full 400-episode SmolVLA baseline on PyTorch MPS: 64.0% success, 206.5 ms in-loop p50, 879 MiB current allocated memory | MPS evaluator and `cgl` rendering support | Records in [`results/phase1/`](../results/phase1/) |
 | **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-025): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
-| In progress | Optimize on MLX: compiled graph done (159.5 ms, bit-identical); next fewer denoising steps | MLX port | MLX points for the Pareto chart |
+| In progress | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%); next the RTX's remaining overrides | MLX port | MLX points for the Pareto chart |
 | Before Phase 3 (can be done any time) | Install ROS 2 Jazzy from RoboStack into the Mac environment and check `ros2 topic list` (D-010) | Mac environment | Whether D-010 holds on macOS, or Phase 3 falls back to Zenoh |
 | Before Phase 3 | Connect the two machines with a wired LAN cable or adapter and measure round-trip time with `ping` | Nothing | Network latency for the Phase 3 budget (D-011) |
 | Phase 3 | Run the MuJoCo sim, camera rendering and the MLX planner on the Mac, talking to the RTX laptop | Phase 1 optimization, Phase 2 CUDA MPPI | — |
@@ -50,6 +50,28 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-27: MLX optimization 2: 5 denoising steps
+
+**Done**
+
+- Ran the full protocol with the compiled MLX graph and `--policy-override num_steps=5`, from commit `a7e2627` with a clean tree, 33 minutes. Records: [`smolvla_libero_eval_mlx_native_num_steps5-20261127T035918.json`](../results/phase1/smolvla_libero_eval_mlx_native_num_steps5-20261127T035918.json), [`smolvla_chunk_latency_mlx_native_num_steps5-20261127T043158.json`](../results/phase1/smolvla_chunk_latency_mlx_native_num_steps5-20261127T043158.json).
+
+| Variant (native precision) | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | In-loop p50 / p99 | Microbenchmark p50 / p99 | Memory |
+|---|---|---|---|---|---|---|
+| MLX, 10 steps | 64.8% (259) | 59.9-69.3% | 64 / 67 / 77 / 51% | 159.5 / 167.7 ms | 150.9 / 151.5 ms | 1433 MiB peak |
+| MLX, 5 steps | 63.8% (255) | 58.9-68.3% | 57 / 67 / 83 / 48% | 133.0 / 141.5 ms | 124.7 / 125.3 ms | 1433 MiB peak |
+| RTX 4050, 5 steps (reference) | 64.5% (258) | 59.7-69.0% | 61 / 68 / 76 / 53% | 91.3 / 96.7 ms | 85.9 ms | 924 MiB peak |
+
+**Found**
+
+- As on the RTX, 5 steps keep success within noise. Latency falls 16.6% in the loop (159.5 -> 133.0 ms), which matches removing five of the ten ~5 ms compiled expert steps.
+- The Mac is now 1.55x faster than its PyTorch MPS baseline (206.5 -> 133.0 ms) at the same success. At 5 steps the remaining time is mostly the vision tower, which is at the GPU's compute roofline, so further MLX gains need fewer image tokens or overlap with execution (asynchronous chunking), not faster kernels.
+
+**Next**
+
+- `num_steps=3` and `n_action_steps` below 50, run on both machines with the same overrides so the Pareto chart has matching points.
+
 
 ### 2026-11-27: MLX optimization 1: compiled graph, bit-identical
 
