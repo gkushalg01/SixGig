@@ -34,6 +34,9 @@ Status values:
 | [D-022](#d-022-precision-modes-convert-by-stored-dtype) | Precision modes convert by stored dtype | Accepted |
 | [D-023](#d-023-wrap-lerobot-eval-instead-of-reimplementing-it) | Wrap `lerobot-eval` instead of reimplementing it | Accepted |
 | [D-024](#d-024-non-interactive-libero-setup) | Non-interactive LIBERO setup | Accepted |
+| [D-025](#d-025-three-denoising-steps-as-the-phase-1-working-default) | Three denoising steps as the Phase 1 working default | Accepted |
+| [D-026](#d-026-paired-mcnemar-test-for-success-comparisons) | Paired McNemar test for success comparisons | Accepted |
+| [D-027](#d-027-rtx-work-on-a-local-rtx-branch-while-the-mac-benchmarks) | RTX work on a local `rtx` branch while the Mac benchmarks | Accepted |
 
 ---
 
@@ -381,3 +384,51 @@ Status values:
 - **Consequences:**
   - The setup script must be run once per machine.
   - LIBERO downloads its scene assets to `~/.cache/libero/assets` the first time an environment is built.
+
+## D-025: Three denoising steps as the Phase 1 working default
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:**
+  - The denoising-step sweep ran the full 400-episode protocol at 10, 5, 3 and 2 steps in `native` precision. Success was 63.5%, 64.5%, 63.0% and 62.0%, and in-loop p50 was 142.6, 91.3, 70.4 and 61.7 ms.
+  - No step count differs from the 10-step baseline in a paired test (D-026): p = 0.71, 0.89 and 0.52.
+  - Latency fits about 41 ms fixed plus 10.2 ms per step (in-loop). Below 3 steps, each further step saves only about 10 ms, while the fixed prefix becomes most of the cost.
+- **Decision:** Later Phase 1 optimizations (`n_action_steps`, `torch.compile`, quantization, TensorRT) are applied on top of `num_steps=3` and stack cumulatively. Each step is still compared with the 10-step `native` baseline and with the previous step.
+- **Alternatives considered:**
+  - 2 steps. It is 9 ms faster, but its success is the lowest of the sweep. Quantization and TensorRT add their own accuracy risk, so the user chose the step count with more margin.
+  - Keeping 10 steps and testing each optimization in isolation. Clearer attribution, but the resulting numbers would not describe the configuration that will actually be deployed.
+- **Consequences:**
+  - The working configuration runs at 70.4 ms in-loop p50, 2.03× faster than the baseline, at 924 MiB peak.
+  - Records for later steps include `num_steps3` in their names, through the automatic tag or `--tag`.
+  - 2 steps stays on the Pareto chart as a measured point.
+
+## D-026: Paired McNemar test for success comparisons
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:**
+  - Every Phase 1 variant runs the same 400 episodes, with the same tasks and seeds. The 95% intervals of all variants so far overlap, but independent intervals ignore this pairing and are weaker evidence.
+  - Per-episode outcomes were only in lerobot's gitignored `eval_info.json`, so a paired claim could not be reproduced from `results/` (D-012).
+- **Decision:**
+  - Compare success between variants with the exact two-sided McNemar test on matched episodes, using [`scripts/compare_paired.py`](../scripts/compare_paired.py).
+  - From 2026-11-27, harness records store `episode_successes` for each task in `metrics.per_task`.
+  - For the seven full runs made before that change, lerobot's `eval_info.json` files (40 KB each) are committed under `results/phase1/lerobot_eval_info/`. The script reads either format.
+- **Alternatives considered:**
+  - Comparing 95% intervals only. Needs much larger differences to detect anything.
+  - Re-running the old variants to get the new record field. About 4 hours of GPU time for no new information.
+- **Consequences:**
+  - A variant counts as "no change in success" when p ≥ 0.05. With about 60 discordant episodes, only differences of roughly 6 points or more would be detected, so small regressions can still go unnoticed.
+  - All variants measured so far (precision modes and step counts) have p ≥ 0.35 against `native`.
+
+## D-027: RTX work on a local `rtx` branch while the Mac benchmarks
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:** Mac benchmarking has started and has made commits on the Mac's `main` that are not pushed yet. The RTX laptop's `main` matches `origin/main` at `85481f0`. Both sides edit the same documents in `docs/`.
+- **Decision:** Commit RTX work to a local branch `rtx`, started from `85481f0`, and do not push it to `origin/main`. Merge the two lines once the Mac work is pushed.
+- **Alternatives considered:**
+  - Commit on local `main` without pushing. Equivalent, but a named branch makes the divergence explicit.
+  - Push to `origin/main`. This would force the Mac to resolve conflicts in the shared docs before it can push.
+- **Consequences:**
+  - Records from the RTX side store `rtx` commit hashes, which stay valid after the merge if it is a merge commit rather than a rebase.
+  - Expect conflicts in `docs/progress.md` (Resume here, Status, Log) and possibly `docs/commands.md` when merging. Keep both sides' log entries, newest first.

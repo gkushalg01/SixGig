@@ -100,6 +100,8 @@ Terms for everything this project implements or depends on. Each entry says what
 - **p50 / p95 / p99:** latency percentiles. p99 shows the worst-case behaviour that matters for control.
 - **Thermal throttling:** a laptop GPU lowering its clocks when hot, which distorts benchmarks unless recorded.
 - **Task success rate:** the fraction of seeded episodes in which the robot completes the task.
+- **Paired comparison / McNemar test:** two variants evaluated on the same tasks and seeds are compared episode by episode. Only discordant episodes (solved by one variant and not the other) carry information, and the exact McNemar test asks whether they split evenly. It is more sensitive than comparing two independent 95% intervals. See D-026 and [`scripts/compare_paired.py`](../scripts/compare_paired.py).
+- **Fixed cost vs per-step cost:** a linear fit of chunk latency against denoising steps. The fixed part (image encoding and the VLM prefix, once per chunk) does not shrink with fewer steps; the per-step part is the action expert.
 
 ## Environment
 

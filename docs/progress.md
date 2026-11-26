@@ -8,12 +8,13 @@ The next session starts from this list. Everything below it is history. Frequent
 
 1. **Activate the environment:** `conda activate sixgig` (or prefix commands with `conda run -n sixgig`), then `cd /home/ats/workspace/SixGig`. If `~/.libero/config.yaml` is missing, run `python scripts/setup_libero.py`.
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
-3. **Phase 1 optimization has started** ([plan.md](./plan.md), Phase 1 step 2). The wrapper now takes `--policy-override KEY=VALUE` (D-023). Each step gets its own result file, run with the full 400 episodes (about 35 to 40 minutes per run) and compared with `native` using `python scripts/summarize_results.py`. Order, cheapest first:
-   - fewer denoising steps: `num_steps=5` is done (64.5% at 91.3 ms, see the log). Next run `num_steps=3`, which the fit predicts at about 62 ms, then `2` if success holds;
-   - `n_action_steps` below 50 (try 25 and 10), which may also raise success (D-021);
-   - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides.
+3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order, cheapest first:
+   - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
+   - `n_action_steps` below 50 on top of 3 steps: `--policy-override num_steps=3 --policy-override n_action_steps=25`, then `=10`. This may raise success (D-021). Per-chunk latency should not change, but chunks are predicted 2× or 5× as often;
+   - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides. The fixed prefix (about 41 ms of the 70 ms) is now the main target.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Mac:** set up the environment now, in parallel with the RTX runs. See **Mac plan** below.
+5. **Branches:** RTX work goes on the local branch `rtx`, not pushed (D-027). The Mac has unpushed commits on its `main`. Once they are pushed, merge `rtx` with a merge commit, keeping both sides' log entries.
+6. **Mac:** benchmarking has started on the Mac (2026-11-19). See **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
 
@@ -39,7 +40,7 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Set up the environment and benchmark harness (RTX laptop) | 0 | Done | — |
 | Install LIBERO | 1 | Done | — |
 | Install ROS 2 Jazzy from RoboStack (RTX laptop) | 2 | Pending | — |
-| Set up the Mac environment | 0 | In progress: env file drafted, not yet created | Must be run on the Mac |
+| Set up the Mac environment | 0 | In progress on the Mac: benchmarking has started; its commits are not pushed yet | — |
 | Baseline a small VLA | 1 | Done | — |
 | Optimize VLA inference | 1 | In progress | — |
 | Port the VLA to MLX | 1 | Pending | VLA baseline, Mac environment |
@@ -49,6 +50,35 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-27: Phase 1 optimization 2: denoising-step sweep finished, 3 steps chosen
+
+**Done**
+
+- Resumed on the RTX laptop while the Mac benchmarks. Mac commits on its `main` are not pushed, so RTX work now goes on the local branch `rtx` (D-027).
+- Ran the full 400-episode protocol with `num_steps=3` and `num_steps=2` in `native` precision on 2026-11-19, from commit `85481f0` with a clean tree. 34 and 33 minutes (5.0 and 4.9 s per episode), on AC power. Records: `results/phase1/smolvla_*_native_num_steps{3,2}-*.json`.
+- Added [`scripts/compare_paired.py`](../scripts/compare_paired.py): an exact McNemar test on matched episodes (D-026). The wrapper now stores per-episode outcomes (`episode_successes`) in each record. The lerobot `eval_info.json` files of the seven earlier full runs are committed under `results/phase1/lerobot_eval_info/`, so the paired numbers can be reproduced.
+- Chose 3 steps as the working default for the remaining Phase 1 steps (D-025, the user's choice).
+
+| Variant | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | Paired vs `native` (base-only / variant-only, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Peak allocated |
+|---------|-------------------|--------------|--------------------------------|--------------------------------------------------|-------------------|--------------------------|----------------|
+| `native` (10 steps, baseline) | 63.5% (254) | 58.7 to 68.1% | 61 / 69 / 73 / 51% | — | 142.6 / 158.3 ms | 145.9 / 147.9 ms | 923 MiB |
+| `native_num_steps5` | 64.5% (258) | 59.7 to 69.0% | 61 / 68 / 76 / 53% | 30 / 34, p = 0.71 | 91.3 / 96.7 ms | 85.9 / 87.7 ms | 923 MiB |
+| `native_num_steps3` | **63.0%** (252) | 58.2 to 67.6% | 64 / 67 / 72 / 49% | 29 / 27, p = 0.89 | **70.4 / 77.3 ms** | 66.7 / 68.5 ms | 923 MiB |
+| `native_num_steps2` | 62.0% (248) | 57.2 to 66.6% | 59 / 63 / 74 / 52% | 33 / 27, p = 0.52 | 61.7 / 66.3 ms | 57.5 / 60.9 ms | 923 MiB |
+
+**Found**
+
+- **Success does not depend on the step count between 2 and 10.** All paired p-values are 0.52 or above. About 85% of episodes have the same outcome as the baseline; the rest split almost evenly. The precision modes behave the same way against `native` (fp16 p = 0.35, fp32 p = 1.00, tf32 p = 0.89).
+- **Latency is linear in the step count.** A least-squares fit over the four points gives about 41 ms fixed plus 10.2 ms per step in the loop (residuals under 1 ms), and 33 ms plus 11.2 ms per step in the microbenchmark. The earlier two-point fit (26 + 12 ms) underestimated the fixed part.
+- **Speed-up over the baseline (in-loop p50):** 1.56× at 5 steps, 2.03× at 3 and 2.31× at 2. At 3 steps the fixed prefix (image encoding and VLM) is already about 58% of the chunk time, so fewer steps have little left to give; `torch.compile`, quantization and TensorRT on the backbone are the next levers.
+- **In-loop stays about 4 ms above the microbenchmark** at 2, 3 and 5 steps, the reverse of the 10-step baseline (D-023).
+- `libero_spatial` task 5 scores 0/10 at every step count and precision, which confirms it is a checkpoint weakness.
+- Memory is unchanged at 923 MiB: the step count only changes how often the action expert runs.
+
+**Next**
+
+- See **Resume here** above.
 
 ### 2026-11-18: Phase 1 optimization 1: 5 denoising steps instead of 10
 
