@@ -19,7 +19,7 @@ Status values:
 | [D-007](#d-007-python-312-in-a-conda-environment) | Python 3.12 in a conda environment | Accepted |
 | [D-008](#d-008-cuda-126-toolkit-inside-the-conda-environment) | CUDA 12.6 toolkit inside the conda environment | Accepted |
 | [D-009](#d-009-tensorrt-from-the-cuda-12-wheel) | TensorRT from the CUDA 12 wheel | Accepted |
-| [D-010](#d-010-ros-2-jazzy-through-robostack-on-both-machines) | ROS 2 Jazzy through RoboStack on both machines | Proposed |
+| [D-010](#d-010-ros-2-jazzy-through-robostack-on-both-machines) | ROS 2 Jazzy through RoboStack on both machines | Proposed; holds on macOS |
 | [D-011](#d-011-split-work-across-the-two-machines-by-strength) | Split work across the two machines by strength | Accepted |
 | [D-012](#d-012-benchmark-discipline) | Benchmark discipline | Accepted |
 | [D-013](#d-013-living-project-documents) | Living project documents in `docs/` | Accepted |
@@ -41,6 +41,7 @@ Status values:
 | [D-029](#d-029-torchcompile-through-a-wrapper-hook-in-reduce-overhead-mode) | `torch.compile` through a wrapper hook, in `reduce-overhead` mode | Accepted |
 | [D-030](#d-030-mlx-port-of-the-smolvla-network-only) | MLX port of the SmolVLA network only | Accepted |
 | [D-031](#d-031-main-as-the-common-branch-rtx-and-mlx-as-machine-branches) | `main` as the common branch, `rtx` and `mlx` as machine branches | Accepted |
+| [D-032](#d-032-conda-numpy-226-with-accelerate-blas-in-the-mac-environment) | Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment | Accepted |
 
 ---
 
