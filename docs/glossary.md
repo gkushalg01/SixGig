@@ -19,7 +19,7 @@ Terms for everything this project implements or depends on. Each entry says what
 - **In-loop latency vs microbenchmark latency:** in-loop latency is each action-chunk inference timed during real LIBERO episodes. The microbenchmark replays one real observation many times in isolation. See D-023.
 - **Wilson interval:** the 95% confidence interval lerobot reports for success rates. With few episodes it is wide: 2/2 successes gives 34% to 100%.
 - **VLM (vision-language model):** a model that reasons over images and text. Used as the task planner on the Mac in Phase 3.
-- **Action chunking:** predicting a short sequence of future actions in one inference instead of one action per step.
+- **Action chunking:** predicting a short sequence of future actions in one inference instead of one action per step. SmolVLA predicts 50 actions; `n_action_steps` controls how many are executed before predicting again. See D-028.
 - **Asynchronous action chunking:** computing the next chunk while the robot executes the current one, which hides inference latency. Phase 1.
 - **Flow matching / denoising steps:** the iterative refinement some VLA action heads use to produce actions. Fewer steps means lower latency but possibly lower accuracy. Phase 1.
 - **Prefix caching (KV cache reuse):** reusing attention keys and values for the unchanged prompt and image tokens across inference calls. Phase 1.

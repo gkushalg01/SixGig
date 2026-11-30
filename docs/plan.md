@@ -64,7 +64,7 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
    - fewer executed actions per chunk (done: 25 of 50, D-028);
    - prefix caching;
    - asynchronous action chunking.
-3. **Port to MLX** on the Mac and compare.
+3. **Port to MLX** on the Mac and compare (done, D-029; optimization in progress). With 3 denoising steps and 10 actions, MLX scores 81.25% (325/400) at 113.1 ms in-loop p50; the matching RTX run scores 80.75% (323/400), with no significant paired difference (p = 0.88). The MLX 3-step, 25-action run remains to be measured for a same-step-count comparison with 10 actions.
 
 **Deliverable:** a Pareto chart of success rate against latency and VRAM, for both machines.
 
