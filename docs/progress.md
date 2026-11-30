@@ -10,15 +10,15 @@ The next session starts from this list. Everything below it is history. Frequent
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
 3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order on the RTX, cheapest first:
    - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
-   - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps with 10 actions gives 81.25%, matching the RTX's 80.8% (p = 0.88);
+   - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps give 74.25% with 25 actions and 81.25% with 10, matching the RTX at both (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011), so the evidence for 10 over 25 is now stronger than the RTX's p = 0.064 alone. The user reviewed this and kept 25;
    - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
    - INT8 quantization: **done, not adopted.** `--quantize w8a8` (INT8 weights and activations in the vision tower, connector and VLM) scores 74.0% at 30.7 ms in-loop p50, 1.40× faster, with no significant change in success (p = 0.31). The user kept compiled BF16 as the working configuration; W8A8 is a Pareto point (D-032);
    - **next:** TensorRT, then prefix caching, each on top of the compiled BF16 working configuration. These are the remaining mandatory steps in [plan.md](./plan.md); 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. CUDA graphs saved only about 1 ms, so the compiled chunk is GPU-bound: the remaining gains have to cut compute. The GPU time is mostly BF16 GEMMs and attention, with the vision tower (two 1,024-patch images) the largest stage (D-032).
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-033).
-6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%; at 3 steps and 10 actions, success is 81.25% at 113.1 ms. Next on the Mac: 3 steps with 25 actions, the RTX working configuration before `torch.compile`, so the 25- and 10-action points can be compared at the same step count. `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
+5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-034).
+6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%. At 3 steps, success is 74.25% at 113.5 ms with 25 actions (the RTX working configuration before `torch.compile`) and 81.25% at 113.1 ms with 10. The MLX action-count points for the Pareto chart are now complete. ROS 2 Jazzy from RoboStack is installed in the Mac environment and passes a cross-process topic check (D-010). numpy is pinned to conda's 2.2.6 with Accelerate BLAS to avoid a duplicate `libomp` (D-033). The remaining Mac task before Phase 3 is the wired-LAN round trip, which needs the cable (Mac plan below). `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
-Still open from Phase 0: ROS 2 (Phase 2).
+Still open from Phase 0: ROS 2 on the RTX laptop (Phase 2). The Mac has it since 2026-11-30.
 
 ## Mac plan
 
@@ -29,8 +29,8 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | **Done 2026-11-19** | Created the `sixgig` environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml); MPS, MLX, MuJoCo `cgl` rendering and harness tests pass | Nothing | Environment versions recorded in the log below |
 | **Done 2026-11-19** | Ran the full 400-episode SmolVLA baseline on PyTorch MPS: 64.0% success, 206.5 ms in-loop p50, 879 MiB current allocated memory | MPS evaluator and `cgl` rendering support | Records in [`results/phase1/`](../results/phase1/) |
 | **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-030): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
-| In progress | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%), 3 steps (122.1 ms, 65.2%), 10 steps with 25 actions (74.8%), 3 steps with 10 actions (81.25%); next 3 steps with 25 actions, the RTX working configuration before `torch.compile` (D-028) | MLX port | MLX points for the Pareto chart, including a matching 3-step, 10-action RTX comparison |
-| Before Phase 3 (can be done any time) | Install ROS 2 Jazzy from RoboStack into the Mac environment and check `ros2 topic list` (D-010) | Mac environment | Whether D-010 holds on macOS, or Phase 3 falls back to Zenoh |
+| **Done 2026-11-30** | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%), 3 steps (122.1 ms, 65.2%), 10 steps with 25 actions (74.8%), 3 steps with 25 actions (113.5 ms, 74.25%), 3 steps with 10 actions (113.1 ms, 81.25%) | MLX port | MLX points for the Pareto chart, with matching RTX comparisons at 3 steps and 25 or 10 actions |
+| **Done 2026-11-30** | Installed ROS 2 Jazzy `ros-base` from RoboStack into the Mac environment; `ros2 topic list` and a cross-process `pub`/`echo` check pass (D-010, D-033) | Mac environment | D-010 holds on macOS. `rmw_zenoh_cpp` is published for both platforms, so Phase 3 can use ROS 2 over Zenoh |
 | Before Phase 3 | Connect the two machines with a wired LAN cable or adapter and measure round-trip time with `ping` | Nothing | Network latency for the Phase 3 budget (D-011) |
 | Phase 3 | Run the MuJoCo sim, camera rendering and the MLX planner on the Mac, talking to the RTX laptop | Phase 1 optimization, Phase 2 CUDA MPPI | — |
 
@@ -46,13 +46,45 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Set up the Mac environment | 0 | Done 2026-11-19 | — |
 | Baseline a small VLA | 1 | Done | — |
 | Optimize VLA inference | 1 | In progress | — |
-| Port the VLA to MLX | 1 | Done; MLX optimization in progress | — |
+| Port the VLA to MLX | 1 | Done; MLX step and action-count sweep done 2026-11-30 | — |
 | Build the CUDA MPPI controller | 2 | Pending | ROS 2 (for the node only; the CUDA library can start now) |
 | Integrate the dual-machine stack | 3 | Pending | VLA optimization, CUDA MPPI, Mac environment |
 | GPU perception pipeline (stretch) | Stretch | Pending | Environment and harness |
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-30: merged the Mac's MLX 25-action and ROS 2 work into `rtx`; D-032 collision
+
+**Done**
+
+- Merged `origin/mlx` (`a7f71ab` to `bc66b2c`) into `rtx` with a merge commit, then fast-forwarded `main` and `mlx` to it (D-031). The only conflicts were in this file (Resume here item 6 and the log); both sides' log entries are kept, newest first.
+- Both branches had taken D-032. The RTX's W8A8 decision was committed first (16:31 and 17:14, against 17:33) and is cited in [`vla/quantize.py`](../vla/quantize.py) and `vla/libero_eval.py`, so it keeps D-032. The Mac's numpy and BLAS decision is now **D-033**, in the docs and [`env/osx-arm64.yml`](../env/osx-arm64.yml). Commit messages on both branches still say D-032.
+- The Mac's D-032 had an index row but no section, and the RTX's had a section but no index row. Added both index rows and wrote the D-033 section from the Mac's log entry below.
+
+**Next**
+
+- See **Resume here** above. The next free decision ID is D-034.
+
+### 2026-11-30: ROS 2 Jazzy on the Mac
+
+**Done**
+
+- Installed `ros-jazzy-ros-base` 0.11.0 from the `robostack-jazzy` channel into the Mac `sixgig` environment (D-010). It added 221 MB and 199 ROS packages. Added it to [`env/osx-arm64.yml`](../env/osx-arm64.yml).
+- Saved the environment state before the change (`conda list --explicit` and `pip freeze`) outside the repository for rollback.
+- Checked ROS 2: `ros2 topic list` shows `/parameter_events` and `/rosout`. A `std_msgs/String` published with `ros2 topic pub` reached `ros2 topic echo` in another process. The default RMW is `rmw_fastrtps_cpp`.
+- Checked that the existing stack still works: `pip check` is clean, the harness tests pass (18), `vla.mlx_parity --seed 0` passes, and a short MLX LIBERO run (working configuration, `--latency-only`) gives 113.4 ms in-loop p50, the same as the full run before the install (113.5 ms).
+
+**Found**
+
+- **RoboStack replaces pip numpy.** Unpinned, the solver installs conda `numpy` 2.5.5 over lerobot's pip-installed 2.2.6. Pinning `numpy=2.2.6` keeps the version.
+- **Duplicate OpenMP runtime.** conda-forge's numpy 2.2.6 linked OpenBLAS and `llvm-openmp`. Importing torch with it then aborted with "OMP: Error #15", because torch's wheel ships its own `libomp.dylib`. Switching conda's BLAS to Accelerate (`libblas=*=*accelerate`) fixed it. The pip wheel already used Accelerate (D-033).
+- **Zenoh is available.** `ros-jazzy-rmw-zenoh-cpp` 0.2.13 is published for osx-arm64 and linux-64, so Phase 3's ROS 2 over Zenoh has packages on both machines. It is not installed yet.
+
+**Next**
+
+- Mac: measure the wired-LAN round trip once the machines are connected (Mac plan).
+- RTX laptop: install RoboStack Jazzy at the start of Phase 2. Do a dry run there first to check whether it replaces pip numpy or adds a second `libomp` there too.
 
 ### 2026-11-30: Phase 1 optimization 6: INT8 quantization (W8A8)
 
@@ -79,6 +111,31 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 **Next**
 
 - See **Resume here** above.
+
+### 2026-11-30: MLX, 3 denoising steps and 25 actions per chunk
+
+**Done**
+
+- Ran the full 400-episode protocol on the compiled MLX backend with `--policy-override num_steps=3 --policy-override n_action_steps=25`, on the `mlx` branch from commit `c655765` with a clean tree and on AC power. Evaluation took 32.5 minutes.
+- Records: [`smolvla_libero_eval_mlx_native_num_steps3_n_action_steps25-20261130T161023.json`](../results/phase1/smolvla_libero_eval_mlx_native_num_steps3_n_action_steps25-20261130T161023.json) and [`smolvla_chunk_latency_mlx_native_num_steps3_n_action_steps25-20261130T164258.json`](../results/phase1/smolvla_chunk_latency_mlx_native_num_steps3_n_action_steps25-20261130T164258.json). The harness record has per-episode outcomes, so no `eval_info.json` copy is needed for `compare_paired.py`.
+
+| Variant | Success (400 eps) | Spatial / Object / Goal / Long | In-loop p50 / p99 | Microbenchmark p50 / p99 | Chunk inferences | Peak memory |
+|---------|-------------------|--------------------------------|-------------------|--------------------------|------------------|-------------|
+| MLX, 3 steps, 25 actions | 74.25% (297; 95% CI 69.7-78.3%) | 74 / 74 / 83 / 66% | 113.5 / 126.7 ms | 113.6 / 114.2 ms | 3,448 | 1,433 MiB |
+| RTX, 3 steps, 25 actions (eager) | 76.75% (307; 95% CI 72.4-80.6%) | 74 / 79 / 86 / 68% | 72.9 / 77.0 ms | 70.1 / 70.9 ms | 3,381 | 924 MiB |
+
+**Found**
+
+- **Same success as the RTX at 25 actions.** Against the matching eager RTX run, MLX gained 22 and lost 32 episodes, exact paired p = 0.22. Against the compiled RTX working configuration (304/400), p = 0.41.
+- **On MLX, 10 actions is significantly better than 25.** Against the MLX 3-step, 10-action run (325/400), 25 actions lost 49 and gained 21 episodes, p = 0.0011. On the RTX the same comparison went the same way but was not significant (p = 0.064, D-028).
+- **25 actions beat 50.** Against the MLX 3-step, 50-action run (261/400), 25 actions gained 66 and lost 30 episodes, p = 0.00031.
+- **Denoising steps still do not matter.** Against the MLX 10-step, 25-action run (299/400), 3 steps gained 21 and lost 23 episodes, p = 0.88. This isolates the action-count effect that the previous entry could not.
+- **Chunk latency does not depend on the action count:** 113.5 ms with 25 actions against 113.1 ms with 10. With 25 actions, the loop runs 3,448 chunk inferences instead of 7,774.
+
+**Next**
+
+- The user reviewed the 10-action MLX result and kept 25 actions in the working configuration (D-028). 10 still needs about 2.3× more inferences.
+- The MLX action-count points for the Pareto chart are complete. Remaining Mac tasks are ROS 2 from RoboStack and the wired-LAN round trip, both before Phase 3 (Mac plan).
 
 ### 2026-11-30: `main` is the common branch again
 

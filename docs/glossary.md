@@ -82,6 +82,7 @@ Terms for everything this project implements or depends on. Each entry says what
 - **Composable nodes / intra-process communication:** running several ROS 2 nodes in one process so messages pass by pointer instead of being copied. Used for zero-copy in P4.
 - **Zero-copy:** passing data between stages without copying it, ideally keeping it on the GPU throughout.
 - **DDS / Zenoh / rmw_zenoh:** ROS 2 transport layers. Zenoh suits links between machines.
+- **RMW (ROS middleware) implementation:** the plug-in that carries ROS 2 messages. RoboStack's default is `rmw_fastrtps_cpp` (Fast DDS). It is chosen with `RMW_IMPLEMENTATION`, for example `rmw_zenoh_cpp`.
 
 ## Measurement
 
@@ -113,6 +114,8 @@ Terms for everything this project implements or depends on. Each entry says what
 - **conda environment `sixgig`:** the isolated Python 3.12 environment for the project, defined in [`env/linux-64.yml`](../env/linux-64.yml). See D-007.
 - **conda-forge compilers:** GCC 13 installed inside the environment. Activation points nvcc at it through `NVCC_PREPEND_FLAGS=-ccbin=...`, so the system GCC 11 is not used. See D-008.
 - **`conda run -n sixgig`:** runs a command inside the environment without activating a shell. Used by scripts and automation.
+- **BLAS / Accelerate / OpenBLAS:** BLAS is the standard linear-algebra library interface that numpy calls. Accelerate is Apple's implementation and OpenBLAS is an open-source one. The Mac environment selects Accelerate with `libblas=*=*accelerate`. See D-033.
+- **OpenMP runtime (`libomp`):** the thread-pool library behind OpenMP-parallel code. Loading two copies in one process (torch's and conda's) aborts with "OMP: Error #15". See D-033.
 - **`i915` / `xe`:** the two Intel graphics kernel drivers. `i915` is the mature one and drives the laptop's Alder Lake iGPU (PCI ID 46a3). `xe` is the newer one and is blacklisted because it froze this machine. See D-015.
 - **Kernel command-line parameters:** boot options set in `GRUB_CMDLINE_LINUX_DEFAULT`, here `i915.force_probe=46a3 modprobe.blacklist=xe`. See D-015.
 - **PRIME on-demand:** the hybrid-graphics mode in which the Intel iGPU drives the display and the NVIDIA GPU runs only the work sent to it, such as CUDA.

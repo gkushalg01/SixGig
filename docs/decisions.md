@@ -19,7 +19,7 @@ Status values:
 | [D-007](#d-007-python-312-in-a-conda-environment) | Python 3.12 in a conda environment | Accepted |
 | [D-008](#d-008-cuda-126-toolkit-inside-the-conda-environment) | CUDA 12.6 toolkit inside the conda environment | Accepted |
 | [D-009](#d-009-tensorrt-from-the-cuda-12-wheel) | TensorRT from the CUDA 12 wheel | Accepted |
-| [D-010](#d-010-ros-2-jazzy-through-robostack-on-both-machines) | ROS 2 Jazzy through RoboStack on both machines | Proposed |
+| [D-010](#d-010-ros-2-jazzy-through-robostack-on-both-machines) | ROS 2 Jazzy through RoboStack on both machines | Proposed; holds on macOS |
 | [D-011](#d-011-split-work-across-the-two-machines-by-strength) | Split work across the two machines by strength | Accepted |
 | [D-012](#d-012-benchmark-discipline) | Benchmark discipline | Accepted |
 | [D-013](#d-013-living-project-documents) | Living project documents in `docs/` | Accepted |
@@ -41,6 +41,8 @@ Status values:
 | [D-029](#d-029-torchcompile-through-a-wrapper-hook-in-reduce-overhead-mode) | `torch.compile` through a wrapper hook, in `reduce-overhead` mode | Accepted |
 | [D-030](#d-030-mlx-port-of-the-smolvla-network-only) | MLX port of the SmolVLA network only | Accepted |
 | [D-031](#d-031-main-as-the-common-branch-rtx-and-mlx-as-machine-branches) | `main` as the common branch, `rtx` and `mlx` as machine branches | Accepted |
+| [D-032](#d-032-w8a8-int8-quantization-as-a-measured-point-not-the-working-configuration) | W8A8 INT8 quantization as a measured point, not the working configuration | Accepted |
+| [D-033](#d-033-conda-numpy-226-with-accelerate-blas-in-the-mac-environment) | Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment | Accepted |
 
 ---
 
@@ -153,7 +155,7 @@ Status values:
 ## D-010: ROS 2 Jazzy through RoboStack on both machines
 
 - **Date:** 2026-11-17
-- **Status:** Proposed. To be confirmed at the start of Phase 2, when the MPPI node first needs ROS 2.
+- **Status:** Proposed. To be confirmed at the start of Phase 2, when the MPPI node first needs ROS 2. Holds on macOS (2026-11-30); Linux is still to be installed.
 - **Context:**
   - ROS 2 is not installed.
   - Native ROS 2 Humble on Ubuntu 22.04 is tied to Python 3.10, which conflicts with D-007.
@@ -163,6 +165,7 @@ Status values:
   - Native Humble with a separate ML process bridged over Zenoh. Two Python worlds to maintain.
   - Docker with Ubuntu 24.04 and Jazzy. Awkward on the Mac.
 - **Consequences:** One environment definition per machine. If RoboStack packages are missing, the fallback is a ROS-free transport (Zenoh) for P5, with ROS 2 used only on Linux.
+  - **Mac result 2026-11-30:** `ros-jazzy-ros-base` 0.11.0 from the `robostack-jazzy` channel installs into the existing `sixgig` environment (Python 3.12, 221 MB). `ros2 topic list` works, and a `std_msgs/String` published by `ros2 topic pub` reaches `ros2 topic echo` in another process over the default `rmw_fastrtps_cpp`. Importing `rclpy` next to torch, MLX, MuJoCo and lerobot works, once numpy and BLAS are pinned as in D-033. `ros-jazzy-rmw-zenoh-cpp` 0.2.13 is published for both osx-arm64 and linux-64, so ROS 2 over Zenoh (Phase 3) has packages on both machines. It is not installed yet.
 
 ## D-011: Split work across the two machines by strength
 
@@ -330,6 +333,7 @@ Status values:
   - **Measured 2026-11-27:** with 3 denoising steps, `n_action_steps=25` raises success from 63.0% to 76.8% (paired p = 1.7e-08, D-026). More than half of the gap to the paper comes from open-loop execution of the full 50-action chunk, not the setup.
   - **Measured 2026-11-27 (MLX):** at 10 denoising steps, `n_action_steps=25` raises success from 64.8% to 74.8% (95% intervals do not overlap), at 1.76x the chunk inferences.
   - **Measured 2026-11-30 (MLX):** at 3 denoising steps, `n_action_steps=10` scores 81.25% (325/400), versus 65.25% (261/400) with 50 actions; paired p = 2.6e-10. Details are in [progress.md](./progress.md).
+  - **Measured 2026-11-30 (MLX):** at 3 denoising steps, `n_action_steps=25` scores 74.25% (297/400); paired p = 0.00031 against 50 actions and 0.0011 against 10.
 
 ## D-022: Precision modes convert by stored dtype
 
@@ -456,7 +460,7 @@ Status values:
 
   - 10 against 25 is not significant: 25 lost and 41 gained, p = 0.064 (D-026).
   - LIBERO runs at 20 Hz, so a chunk must be ready within 1.25 s at 25 actions and 500 ms at 10. Both budgets are far above the 73 ms chunk latency.
-  - **Mac result 2026-11-30:** MLX with 3 steps and 10 actions scores 81.25% (325/400) at 113.1 ms in-loop p50, versus 80.75% (323/400) for the matching RTX configuration; paired p = 0.88. The earlier MLX 25-action run used 10 steps, so it cannot isolate the effect of action count. A 3-step, 25-action MLX run is still needed for that comparison.
+  - **Mac results 2026-11-30:** with 3 steps on MLX, 10 actions score 81.25% (325/400) at 113.1 ms in-loop p50 and 25 actions score 74.25% (297/400) at 113.5 ms. Each matches the RTX run with the same settings (paired p = 0.88 at 10 actions and 0.22 at 25). On MLX, 10 against 25 is significant: 49 gained and 21 lost, p = 0.0011.
 - **Decision:** The working configuration for the remaining Phase 1 steps is `num_steps=3` and `n_action_steps=25`, passed as `--policy-override num_steps=3 --policy-override n_action_steps=25`.
 - **Alternatives considered:**
   - 10 actions. It has the highest success, but the gain over 25 is not significant, and it needs 2.3× more inferences. With synchronous chunking, inference blocks about 13% of wall time instead of about 5%. The user chose 25.
@@ -464,7 +468,7 @@ Status values:
 - **Consequences:**
   - The reference point for the next steps is 76.8% success at 72.9 ms in-loop p50 and 923 MiB.
   - 10 actions stays on the Pareto chart as a measured point. It is the candidate to revisit once asynchronous chunking hides inference latency.
-  - The Mac 10-action result adds a measured MLX point; it does not change the choice of 25 actions as the working configuration.
+  - The Mac results add measured MLX points but do not change the choice of 25 actions as the working configuration. The MLX 10-against-25 result (p = 0.0011) strengthens the case for 10; on 2026-11-30 the user reviewed it and kept 25.
   - Later records carry `num_steps3_n_action_steps25` in their names, unless `--tag` is set.
 
 ## D-029: `torch.compile` through a wrapper hook, in `reduce-overhead` mode
@@ -514,6 +518,7 @@ Status values:
   - MLX records report `mlx_peak_memory_mib`, a true peak for the network only. lerobot's CPU copy of the policy is not counted.
   - The PyTorch MPS reference computes the timestep embedding in FP32 (`get_safe_dtype`), unlike CPU/CUDA. The port follows CPU/CUDA; the difference is under 1.4e-4 and does not change parity.
   - **Measured 2026-11-30:** compiled MLX with 3 denoising steps and 10 actions scores 325/400 at 113.1 ms in-loop p50 and 1,433 MiB MLX peak. The matching RTX run scores 323/400; a paired test found no significant difference (p = 0.88), not proof of equivalence.
+  - **Measured 2026-11-30:** with 3 steps and 25 actions, MLX scores 297/400 at 113.5 ms in-loop p50, against 307/400 for the matching eager RTX run (p = 0.22).
 
 ## D-031: `main` as the common branch, `rtx` and `mlx` as machine branches
 
@@ -556,3 +561,17 @@ Status values:
   - Against an FP32 reference on a real LIBERO observation, W8A8's relative error is 4.4 to 6.4× BF16-native's at every stage (image features 3.6%, prefix K/V 2.9 to 6.3%, actions 3.9%); the largest executed-action difference is 0.072 against 0.018 for BF16, with actions up to 2.55. Quantizing one group of linears at a time, vision `fc2` (3.6× native action error), VLM `down_proj` (3.5×) and VLM q/k/v (3.1×) contribute most; VLM `o_proj` (1.3×) and the connector (1.3×) least.
   - Weights drop from 508 MB to 254 MB for the replaced linears, and the microbenchmark peak from 922 to 672 MiB. The in-loop record's 990 MiB peak is the one-time conversion transient (measured at 989.6 MiB), because that record's peak counter is reset before the policy loads.
   - TensorRT and prefix caching build on compiled BF16. TensorRT's own INT8 or FP8 paths, if tried, should be compared with this point.
+
+## D-033: Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment
+
+- **Date:** 2026-11-30
+- **Status:** Accepted. Extends D-010 and D-021.
+- **Context:**
+  - Installing `ros-jazzy-ros-base` from RoboStack (D-010) pulls in conda's numpy. Unpinned, the solver installs numpy 2.5.5 over lerobot's pip-installed 2.2.6 (D-021).
+  - conda-forge's numpy 2.2.6 links OpenBLAS and `llvm-openmp`. torch's macOS wheel ships its own `libomp.dylib`, so importing torch next to it aborted with "OMP: Error #15" (two OpenMP runtimes in one process). The pip numpy wheel uses Accelerate and has no such conflict.
+- **Decision:** [`env/osx-arm64.yml`](../env/osx-arm64.yml) pins `numpy=2.2.6` and selects Apple's Accelerate BLAS with `libblas=*=*accelerate`, next to `ros-jazzy-ros-base`.
+- **Alternatives considered:** Not recorded on the Mac.
+- **Consequences:**
+  - After the change, `pip check` is clean, the harness tests and `vla.mlx_parity --seed 0` pass, and an MLX latency-only run matches the full run before the install (113.4 against 113.5 ms in-loop p50).
+  - The RTX laptop has not installed RoboStack yet. A dry run there should check whether it also replaces pip numpy or adds a second OpenMP runtime.
+  - First recorded as D-032 on the `mlx` branch; renumbered on merge because the RTX's W8A8 decision took D-032 first (D-031).

@@ -47,8 +47,8 @@ P3 (GPU-parallel RL) and P6 (Gaussian splatting SLAM) are out of scope (D-002).
 - **Done 2026-11-18:** created the `sixgig` conda environment from [`env/linux-64.yml`](../env/linux-64.yml) with Python 3.12 (D-007), torch 2.14.1+cu126 (D-006), the conda-forge CUDA 12.6 toolkit (D-008) and TensorRT 11.4 (D-009).
 - **Done 2026-11-18:** built the benchmark harness in [`bench/`](../bench/) (D-016). All four smoke workloads pass and their records are in [`results/phase0/`](../results/phase0/).
 - **Remaining:** LIBERO (D-003). Done 2026-11-18 at the start of Phase 1 (D-019, D-021, D-024).
-- **Remaining:** ROS 2 Jazzy from RoboStack (D-010), which moves to the start of Phase 2 where the MPPI node first needs it.
-- **Remaining:** the Mac environment (conda, MLX, mlx-vlm, MuJoCo, RoboStack), which has to be run on the Mac. Drafted 2026-11-18 as [`env/osx-arm64.yml`](../env/osx-arm64.yml), without RoboStack; the schedule is the Mac plan in [progress.md](./progress.md).
+- **Remaining:** ROS 2 Jazzy from RoboStack (D-010), which moves to the start of Phase 2 where the MPPI node first needs it. Installed on the Mac 2026-11-30 (D-010, D-033); still to do on the RTX laptop.
+- **Remaining:** the Mac environment (conda, MLX, mlx-vlm, MuJoCo, RoboStack), which has to be run on the Mac. Created 2026-11-19 from [`env/osx-arm64.yml`](../env/osx-arm64.yml); RoboStack added 2026-11-30. The schedule is the Mac plan in [progress.md](./progress.md).
 
 **Exit criteria (met 2026-11-18):** a trivial CUDA kernel, a torch matmul, a TensorRT engine and a MuJoCo episode each run and produce a harness JSON file.
 
@@ -70,7 +70,7 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
    Optional steps, skipped unless prompted otherwise:
    - 4-bit quantization: mainly a VRAM saver, and at 923 MiB peak on 6 GB, VRAM is not the constraint;
    - asynchronous action chunking: hides latency rather than reducing it, and at 43.1 ms per chunk against LIBERO's 1.25 s budget (D-028) there is nothing to hide.
-3. **Port to MLX** on the Mac and compare (done, D-030; optimization in progress). With 3 denoising steps and 10 actions, MLX scores 81.25% (325/400) at 113.1 ms in-loop p50; the matching RTX run scores 80.75% (323/400), with no significant paired difference (p = 0.88). The MLX 3-step, 25-action run remains to be measured for a same-step-count comparison with 10 actions.
+3. **Port to MLX** on the Mac and compare (done, D-030). With 3 denoising steps, MLX scores 74.25% (297/400) at 113.5 ms in-loop p50 with 25 actions and 81.25% (325/400) at 113.1 ms with 10. The matching RTX runs score 76.75% and 80.75%, with no significant paired difference at either point (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011).
 
 **Deliverable:** a Pareto chart of success rate against latency and VRAM, for both machines.
 
