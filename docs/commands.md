@@ -72,7 +72,8 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 |---------|--------------|
 | `git --no-pager log --oneline -10` | Recent commits. Records store the commit they ran from. |
 | `git add -A && git commit -m "..."` | Commits code, docs and curated results together (D-013). No co-author trailer (D-018). |
-| `git switch rtx && git merge origin/mlx` | RTX laptop work goes on the `rtx` branch. The `mlx` branch merges both lines (D-027); merge it into `rtx` before editing shared docs. |
+| `git fetch && git switch rtx && git merge origin/main` | RTX laptop work goes on the `rtx` branch, Mac work on `mlx` (D-031). Merge `origin/main` into your branch before editing shared docs. |
+| `git switch main && git merge --no-ff rtx && git push origin main rtx` | Brings a finished result from a machine branch into the common `main` (use `mlx` on the Mac). Never rebase or force-push `main`. |
 | `git --no-pager diff --stat` | Summary of uncommitted changes. |
 
 ## Mac (MacBook M4 Pro)

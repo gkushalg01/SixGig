@@ -14,7 +14,7 @@ The next session starts from this list. Everything below it is history. Frequent
    - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
    - **next:** INT8 and then 4-bit quantization, then TensorRT, each on top of the working configuration. Quantization needs a new wrapper hook, applied before `--compile`. CUDA graphs saved only about 1 ms, so the compiled chunk is GPU-bound: the remaining gains have to cut compute.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Branches:** the `mlx` branch merges both lines with merge commits (D-027), most recently `origin/rtx` at `e8e6244`. The decision IDs collided twice (D-025, then D-029), so the Mac's MLX-port decision is now **D-030**. **RTX side: push nothing more to the shared docs until you have run `git merge origin/mlx` on `rtx`.** Before adding a decision, take the next free ID across both branches.
+5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-032).
 6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%; at 3 steps and 10 actions, success is 81.25% at 113.1 ms. Next on the Mac: 3 steps with 25 actions, the RTX working configuration before `torch.compile`, so the 25- and 10-action points can be compared at the same step count. `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
@@ -52,6 +52,17 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-30: `main` is the common branch again
+
+**Done**
+
+- Fast-forwarded `main` from `85481f0` to `1a9d8d6`, the `mlx` merge that already contained all of `rtx`. No conflicts. Harness tests pass on the RTX laptop (11 passed, 2 MLX-only skipped).
+- Recorded the branch workflow as D-031, superseding D-027: `main` is the common branch, `rtx` and `mlx` stay as machine branches merged into it. Brought `rtx` and `mlx` to the same commit as `main` and pushed all three.
+
+**Next**
+
+- Each machine continues on its own branch from `origin/main` (see Resume here, item 5).
 
 ### 2026-11-30: merged the RTX `torch.compile` work into `mlx`
 

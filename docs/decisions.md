@@ -36,10 +36,11 @@ Status values:
 | [D-024](#d-024-non-interactive-libero-setup) | Non-interactive LIBERO setup | Accepted |
 | [D-025](#d-025-three-denoising-steps-as-the-phase-1-working-default) | Three denoising steps as the Phase 1 working default | Accepted |
 | [D-026](#d-026-paired-mcnemar-test-for-success-comparisons) | Paired McNemar test for success comparisons | Accepted |
-| [D-027](#d-027-rtx-work-on-a-local-rtx-branch-while-the-mac-benchmarks) | RTX work on a local `rtx` branch while the Mac benchmarks | Accepted |
+| [D-027](#d-027-rtx-work-on-a-local-rtx-branch-while-the-mac-benchmarks) | RTX work on a local `rtx` branch while the Mac benchmarks | Superseded by D-031 |
 | [D-028](#d-028-execute-25-actions-per-chunk-in-the-working-configuration) | Execute 25 actions per chunk in the working configuration | Accepted |
 | [D-029](#d-029-torchcompile-through-a-wrapper-hook-in-reduce-overhead-mode) | `torch.compile` through a wrapper hook, in `reduce-overhead` mode | Accepted |
 | [D-030](#d-030-mlx-port-of-the-smolvla-network-only) | MLX port of the SmolVLA network only | Accepted |
+| [D-031](#d-031-main-as-the-common-branch-rtx-and-mlx-as-machine-branches) | `main` as the common branch, `rtx` and `mlx` as machine branches | Accepted |
 
 ---
 
@@ -429,7 +430,7 @@ Status values:
 ## D-027: RTX work on a local `rtx` branch while the Mac benchmarks
 
 - **Date:** 2026-11-27
-- **Status:** Accepted
+- **Status:** Superseded by D-031
 - **Context:** Mac benchmarking has started and has made commits on the Mac's `main` that are not pushed yet. The RTX laptop's `main` matches `origin/main` at `85481f0`. Both sides edit the same documents in `docs/`.
 - **Decision:** Commit RTX work to a local branch `rtx`, started from `85481f0`, and do not push it to `origin/main`. Merge the two lines once the Mac work is pushed.
 - **Alternatives considered:**
@@ -513,3 +514,23 @@ Status values:
   - MLX records report `mlx_peak_memory_mib`, a true peak for the network only. lerobot's CPU copy of the policy is not counted.
   - The PyTorch MPS reference computes the timestep embedding in FP32 (`get_safe_dtype`), unlike CPU/CUDA. The port follows CPU/CUDA; the difference is under 1.4e-4 and does not change parity.
   - **Measured 2026-11-30:** compiled MLX with 3 denoising steps and 10 actions scores 325/400 at 113.1 ms in-loop p50 and 1,433 MiB MLX peak. The matching RTX run scores 323/400; a paired test found no significant difference (p = 0.88), not proof of equivalence.
+
+## D-031: `main` as the common branch, `rtx` and `mlx` as machine branches
+
+- **Date:** 2026-11-30
+- **Status:** Accepted. Supersedes D-027.
+- **Context:**
+  - D-027 kept RTX work on `rtx` until the Mac work was pushed. The Mac work is now on `origin/mlx`, and `mlx` (`1a9d8d6`) has merged all of `rtx` and `main`, so `main` could be fast-forwarded to it with no conflicts.
+  - Both machines still run long benchmarks in parallel and edit the same documents in `docs/`.
+  - Decision IDs collided twice while each branch numbered its own (D-025, then D-029; see D-027).
+- **Decision:**
+  - `main` is the common branch. It holds the combined state of both machines and is only advanced by fast-forward or by merge commits from a machine branch, never by rebase or force push.
+  - `rtx` (RTX laptop) and `mlx` (Mac) stay as per-machine working branches. Before editing shared docs, a machine merges `origin/main` into its branch. When a result is committed, it merges its branch into `main` with a merge commit (or a fast-forward) and pushes `main` and its branch.
+  - Before adding a decision, take the next free ID on `origin/main`, after fetching.
+- **Alternatives considered:**
+  - Work on `main` only. Simpler, but a run on one machine could be interrupted by pulling the other machine's doc edits, and records would mix the two lines' commits.
+  - Keep `mlx` as the de facto integration branch. It worked, but the name suggests Mac-only work.
+- **Consequences:**
+  - Records keep pointing at valid commits, since branches are merged, not rebased (as in D-027).
+  - Conflicts in `docs/progress.md` (Resume here, Status, Log) move to merges into `main`. Keep both sides' log entries, newest first.
+  - On 2026-11-30, `main`, `rtx` and `mlx` were all brought to the same commit.
