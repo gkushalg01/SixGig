@@ -10,11 +10,12 @@ The next session starts from this list. Everything below it is history. Frequent
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
 3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order on the RTX, cheapest first:
    - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
-   - `n_action_steps` below 50 on top of 3 steps: **done.** On the RTX, 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac, 3 steps with 10 actions gives 81.25%;
-   - **next:** `torch.compile`, then INT8 and 4-bit quantization, then TensorRT, each on top of the working configuration (`--policy-override num_steps=3 --policy-override n_action_steps=25`). These need new wrapper hooks, not just config overrides. The fixed prefix (about 41 ms of the 70 ms) is now the main target.
+   - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps with 10 actions gives 81.25%, matching the RTX's 80.8% (p = 0.88);
+   - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
+   - **next:** INT8 and then 4-bit quantization, then TensorRT, each on top of the working configuration. Quantization needs a new wrapper hook, applied before `--compile`. CUDA graphs saved only about 1 ms, so the compiled chunk is GPU-bound: the remaining gains have to cut compute.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Branches:** the Mac's MLX work and the RTX's `rtx` branch were merged on the `mlx` branch with a merge commit (D-027). The Mac's MLX-port decision was renumbered from D-025 to D-029, because both sides had used D-025. The RTX side should merge `mlx` into `rtx` after its current run, before further doc edits.
-6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-029) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%; at 3 steps and 10 actions, success is 81.25% at 113.1 ms. Next on the Mac: the RTX working configuration (`num_steps=3` with `n_action_steps=25`), so the 25- and 10-action points can be compared at the same step count. The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
+5. **Branches:** the `mlx` branch merges both lines with merge commits (D-027), most recently `origin/rtx` at `e8e6244`. The decision IDs collided twice (D-025, then D-029), so the Mac's MLX-port decision is now **D-030**. **RTX side: push nothing more to the shared docs until you have run `git merge origin/mlx` on `rtx`.** Before adding a decision, take the next free ID across both branches.
+6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%; at 3 steps and 10 actions, success is 81.25% at 113.1 ms. Next on the Mac: 3 steps with 25 actions, the RTX working configuration before `torch.compile`, so the 25- and 10-action points can be compared at the same step count. `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
 
@@ -26,8 +27,8 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 |------|----------|------------|----------------------------|
 | **Done 2026-11-19** | Created the `sixgig` environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml); MPS, MLX, MuJoCo `cgl` rendering and harness tests pass | Nothing | Environment versions recorded in the log below |
 | **Done 2026-11-19** | Ran the full 400-episode SmolVLA baseline on PyTorch MPS: 64.0% success, 206.5 ms in-loop p50, 879 MiB current allocated memory | MPS evaluator and `cgl` rendering support | Records in [`results/phase1/`](../results/phase1/) |
-| **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-029): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
-| In progress | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%), 3 steps (122.1 ms, 65.2%), 10 steps with 25 actions (74.8%), 3 steps with 10 actions (81.25%); next 3 steps with 25 actions, the RTX working configuration (D-028) | MLX port | MLX points for the Pareto chart, including a matching 3-step, 10-action RTX comparison |
+| **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-030): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
+| In progress | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%), 3 steps (122.1 ms, 65.2%), 10 steps with 25 actions (74.8%), 3 steps with 10 actions (81.25%); next 3 steps with 25 actions, the RTX working configuration before `torch.compile` (D-028) | MLX port | MLX points for the Pareto chart, including a matching 3-step, 10-action RTX comparison |
 | Before Phase 3 (can be done any time) | Install ROS 2 Jazzy from RoboStack into the Mac environment and check `ros2 topic list` (D-010) | Mac environment | Whether D-010 holds on macOS, or Phase 3 falls back to Zenoh |
 | Before Phase 3 | Connect the two machines with a wired LAN cable or adapter and measure round-trip time with `ping` | Nothing | Network latency for the Phase 3 budget (D-011) |
 | Phase 3 | Run the MuJoCo sim, camera rendering and the MLX planner on the Mac, talking to the RTX laptop | Phase 1 optimization, Phase 2 CUDA MPPI | — |
@@ -52,6 +53,23 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 
 ## Log
 
+### 2026-11-30: merged the RTX `torch.compile` work into `mlx`
+
+**Done**
+
+- Merged `origin/rtx` (`ff3e7df`, `e8e6244`: the `--compile` hook and its full run) into `mlx` with a merge commit (D-027).
+- The RTX had used D-029 for `torch.compile`, which collided with the Mac's MLX-port decision (renumbered to D-029 in the previous merge, which was not pushed yet). The RTX's D-029 keeps its number, because it is pushed and cited in [`vla/compile.py`](../vla/compile.py) and `vla/libero_eval.py`. The MLX port is now **D-030**.
+- [`vla/libero_eval.py`](../vla/libero_eval.py) now has both the Mac's `--backend mlx`/`--device mps` support and the RTX's `--compile`. `--compile` with `--backend mlx` is rejected: it would wrap the PyTorch `sample_actions` that the MLX backend replaces.
+
+**Found**
+
+- The RTX working configuration is now 3 steps, 25 actions and `--compile reduce-overhead`: 76.0% at 43.1 ms in-loop p50 (D-029).
+- The two machines agree at 3 steps and 10 actions (RTX 80.8%, MLX 81.25%, p = 0.88, see the next entry).
+
+**Next**
+
+- See **Resume here** above.
+
 ### 2026-11-30: MLX, 3 denoising steps and 10 actions per chunk
 
 **Done**
@@ -74,11 +92,45 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 
 - Run the 3-step, 25-action MLX configuration for a same-step-count comparison.
 
+### 2026-11-30: Phase 1 optimization 5: `torch.compile`
+
+**Done**
+
+- Added `--compile MODE` to [`vla/libero_eval.py`](../vla/libero_eval.py), implemented in [`vla/compile.py`](../vla/compile.py) (D-029). It compiles `sample_actions` after the precision conversion, and first rewrites the SmolVLM vision position ids with `torch.where` to remove the one graph break.
+- Checked lerobot's own `compile_model` override first: 42.5 ms microbenchmark p50, but with the vision embeddings falling back to eager. With the hook, an 8-task check (`libero_spatial` and `libero_10`, tasks 0 to 3) showed 0 graph breaks, one compiled graph and no recompiles between tasks.
+- Swept the four compile modes with latency-only runs into `results/tmp/dev/` (same session, working configuration):
+
+  | Mode | In-loop p50 / p99 | Microbenchmark p50 / p99 | Peak allocated | Cold compile |
+  |------|-------------------|--------------------------|----------------|--------------|
+  | eager | 67.5 / 68.4 ms | 63.0 / 65.0 ms | 924 MiB | — |
+  | `default` | 44.1 / 45.1 ms | 41.4 / 42.0 ms | 948 MiB | about 50 s |
+  | `reduce-overhead` | 42.9 / 43.1 ms | 40.0 / 40.8 ms | 925 MiB | about 46 s |
+  | `max-autotune-no-cudagraphs` | 44.1 / 44.4 ms | 41.7 / 42.8 ms | 948 MiB | about 96 s |
+  | `max-autotune` | 43.1 / 43.6 ms | 41.0 / 42.0 ms | 949 MiB | about 67 s |
+
+- The user chose `reduce-overhead`. Ran the full 400-episode protocol with it, from commit `ff3e7df` with a clean tree, on AC power. 31 minutes (4.6 s per episode). Records: `results/phase1/smolvla_*_native_num_steps3_n_action_steps25_compile_reduce_overhead-*.json`.
+
+| Variant | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | Paired vs eager 25 actions (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Chunk inferences | Peak allocated |
+|---------|-------------------|--------------|--------------------------------|-----------------------------------------------|-------------------|--------------------------|------------------|----------------|
+| `native` (10 steps, 50 actions, baseline) | 63.5% (254) | 58.7 to 68.1% | 61 / 69 / 73 / 51% | — | 142.6 / 158.3 ms | 145.9 / 147.9 ms | 1,960 | 923 MiB |
+| `native_num_steps3_n_action_steps25` (eager) | 76.8% (307) | 72.4 to 80.6% | 74 / 79 / 86 / 68% | — | 72.9 / 77.0 ms | 70.1 / 70.9 ms | 3,381 | 924 MiB |
+| `..._compile_reduce_overhead` | **76.0%** (304) | 71.6 to 79.9% | 72 / 84 / 80 / 68% | 26 / 23, p = 0.78 | **43.1 / 44.1 ms** | 41.5 / 42.2 ms | 3,405 | 925 MiB |
+
+**Found**
+
+- **`torch.compile` does not change success** (p = 0.78 against eager) and makes the chunk **1.69× faster** in the loop (72.9 to 43.1 ms p50) and in the microbenchmark (70.1 to 41.5 ms). Against the 10-step baseline it is 3.31× faster, with success up 12.5 points (23 lost, 73 gained, p = 3.1e-07).
+- **p99 tightens:** the in-loop p99 is now 1.0 ms above p50, against 4.1 ms eager.
+- **All modes are within 1.5 ms of each other.** CUDA graphs are captured (the whole `sample_actions` replays as one graph) but save only about 1 ms over `default`, so after fusion the chunk is bound by GPU work, not by kernel launches. Autotuning brought nothing.
+- **Memory is unchanged** at 925 MiB. `default` and `max-autotune` use about 25 MiB more.
+- **Compile cost:** the first chunk took 46 to 96 s with a cold inductor cache and 7.4 s in the full run, where the cache was warm from the sweep. The in-loop warm-up discards it.
+- The in-loop to microbenchmark gap shrank to 1.6 ms. `libero_spatial` task 5 is still 0/10.
+- The system clock moved from 2026-11-27 to 2026-11-30 during the session, so the full-run records carry the 2026-11-30 date.
+
 ### 2026-11-30: merged the RTX and Mac lines, paired comparisons across machines
 
 **Done**
 
-- Merged `origin/rtx` (`d676e0b`) into `mlx` with a merge commit (D-027). Both sides had added a D-025; the RTX's D-025 to D-028 keep their numbers and the Mac's MLX-port decision is now D-029.
+- Merged `origin/rtx` (`d676e0b`) into `mlx` with a merge commit (D-027). Both sides had added a D-025; the RTX's D-025 to D-028 keep their numbers and the Mac's MLX-port decision became D-029 (renumbered again to D-030 in the next merge).
 - Committed the lerobot `eval_info.json` files of the six curated Mac runs (MPS baseline, both MLX baselines, MLX 5 and 3 steps, MLX `n_action_steps=25`) under `results/phase1/lerobot_eval_info/`, so `compare_paired.py` can pair them (D-026).
 
 | Base | Variant | Success | Lost / gained, p |
@@ -158,7 +210,7 @@ MLX peak memory is 1433 MiB in all four runs.
 - **Three changes, all bit-identical to eager output** (checked on the checkpoint and by a unit test):
   - the cross-attention layers' K/V projections of the prefix do not depend on the denoising step, so they run once per chunk instead of 10 times (lerobot recomputes them every step): 170.9 -> 167.9 ms;
   - `mx.compile` of the expert step, which is bound by kernel launches (50 tokens per step): -> 156.5 ms;
-  - `mx.compile` of the vision tower and the VLM prefix, which also fuses the FP32-then-round GELU/LayerNorm (D-029) into single kernels: -> 148.1 ms, p99 148.4 ms. Peak memory falls from 2000 to 1433 MiB because intermediates are no longer materialized.
+  - `mx.compile` of the vision tower and the VLM prefix, which also fuses the FP32-then-round GELU/LayerNorm (D-030) into single kernels: -> 148.1 ms, p99 148.4 ms. Peak memory falls from 2000 to 1433 MiB because intermediates are no longer materialized.
 - The evaluator resets MLX's peak counter after converting the weights and records `mlx_compiled`.
 
 **Found**
@@ -185,7 +237,7 @@ MLX peak memory is 1433 MiB in all four runs.
 
 **Done**
 
-- Added [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py), an MLX implementation of SmolVLA's network, and [`vla/mlx_backend.py`](../vla/mlx_backend.py), which runs a lerobot policy's network in MLX. `vla/libero_eval.py --backend mlx` uses it; lerobot keeps pre/post-processing and noise sampling on the CPU (D-029).
+- Added [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py), an MLX implementation of SmolVLA's network, and [`vla/mlx_backend.py`](../vla/mlx_backend.py), which runs a lerobot policy's network in MLX. `vla/libero_eval.py --backend mlx` uses it; lerobot keeps pre/post-processing and noise sampling on the CPU (D-030).
 - Added [`vla/mlx_parity.py`](../vla/mlx_parity.py), a stage-by-stage comparison with lerobot against a PyTorch FP32 reference, and unit tests for RoPE, pixel shuffle, masks, the timestep embedding and the patch embedding. 17 tests pass.
 - Parity (relative L2 error vs FP32, seed 0; PyTorch-native / MLX): image features 0.94% / 0.99%, prefix K layer 15 1.05% / 1.08%, velocity at step 0 0.68% / 0.61%, step 9 1.27% / 1.25%. Every stage on seeds 0, 3 and 5 is within 1.3x of PyTorch-native.
 - Latency-only smoke (`tmp/mac-dev`, 3 short episodes): 183.5 ms in-loop p50 and 173.7 ms microbenchmark p50, against 209.6 and 200.6 ms for PyTorch MPS. The network alone takes about 156 ms when called directly; the rest is lerobot's CPU-side image resizing and input conversion.

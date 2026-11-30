@@ -36,8 +36,10 @@ Terms for everything this project implements or depends on. Each entry says what
 - **TensorRT engine:** the compiled, GPU-specific output of TensorRT. It is tied to the GPU model and TensorRT version.
 - **Strongly typed network:** a TensorRT network whose layer precisions follow the declared tensor types instead of being chosen by the builder. Used for all engines; see D-017.
 - **TensorRT network API:** building a TensorRT network layer by layer in code (matrix multiply, elementwise, activation) rather than importing ONNX. Used by the Phase 0 smoke test.
-- **`torch.compile`:** PyTorch's just-in-time compiler. It is the fallback when TensorRT export fails.
-- **MLX:** Apple's array framework for Apple-silicon unified memory. Used for the VLA port and the VLM planner on the Mac. The SmolVLA port is in [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py) (D-029).
+- **`torch.compile`:** PyTorch's just-in-time compiler. Dynamo traces Python into graphs and Inductor generates fused GPU kernels for them. Used on the whole SmolVLA inference path in Phase 1 (D-029), and the fallback when TensorRT export fails.
+- **Graph break:** a point where dynamo cannot trace the code, for example an operation whose output shape depends on the data such as `nonzero`. The code around it runs eagerly in separate graphs, which costs speed and rules out one CUDA graph for the whole call.
+- **Compile mode:** how `torch.compile` trades compile time for speed. `default` fuses kernels; `reduce-overhead` adds CUDA graphs; `max-autotune` also benchmarks kernel variants. Cold compiles take tens of seconds; Inductor caches them on disk.
+- **MLX:** Apple's array framework for Apple-silicon unified memory. Used for the VLA port and the VLM planner on the Mac. The SmolVLA port is in [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py) (D-030).
 - **Teacher forcing (parity check):** evaluating two implementations of one denoising step at the same input x_t, taken from a reference trajectory, instead of letting each follow its own trajectory. It isolates per-step implementation error from the flow's sensitivity to small differences. Used by `vla/mlx_parity.py`.
 - **Pareto frontier:** the set of configurations where no other configuration is better on every axis at once. Here the axes are task success, latency and VRAM. It is the headline chart of Phase 1.
 
@@ -57,7 +59,7 @@ Terms for everything this project implements or depends on. Each entry says what
 - **sm_89:** the compute capability of the Ada Lovelace generation, which includes the RTX 4050. All custom kernels target it.
 - **Kernel fusion:** merging several kernels into one to avoid round trips through GPU memory.
 - **Memory coalescing / SoA layout:** arranging data as a structure of arrays so neighbouring threads read neighbouring addresses.
-- **CUDA graphs:** recording a fixed sequence of kernel launches once and replaying it, which removes per-launch CPU overhead. Phase 2.
+- **CUDA graphs:** recording a fixed sequence of kernel launches once and replaying it, which removes per-launch CPU overhead. Used through `torch.compile`'s `reduce-overhead` mode in Phase 1 (D-029), and planned for MPPI in Phase 2.
 - **CUDA streams:** independent queues of GPU work that can overlap, for example copying data during compute.
 - **Pinned memory:** host memory locked in RAM, which allows fast, asynchronous transfers to the GPU.
 - **Nsight Systems / Nsight Compute:** NVIDIA profilers for the whole timeline and for individual kernels.

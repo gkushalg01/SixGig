@@ -2,7 +2,7 @@
 
 SixGig is a robot manipulation stack, run entirely in simulation, that does real-time AI inference and control on a laptop RTX 4050 with 6 GB of VRAM. A MacBook M4 Pro hosts the simulator and a language-model task planner. Every performance claim is backed by a reproducible benchmark file in [`results/`](results/).
 
-> **Status:** Phase 0 is complete on the RTX laptop. Phase 1 optimization is in progress: the RTX working configuration scores 76.8% on LIBERO at 72.9 ms per chunk (3 denoising steps, 25 actions). On MLX, 3 steps and 10 actions score 81.25% at 113.1 ms per chunk. See [docs/progress.md](docs/progress.md), "Resume here".
+> **Status:** Phase 0 is complete on the RTX laptop. Phase 1 optimization is in progress: the RTX working configuration scores 76.0% on LIBERO at 43.1 ms per chunk (3 denoising steps, 25 actions, `torch.compile` with CUDA graphs), 3.3× faster than the 63.5% / 142.6 ms baseline. On MLX, 3 steps and 10 actions score 81.25% at 113.1 ms per chunk. See [docs/progress.md](docs/progress.md), "Resume here".
 
 ## Quick start (RTX laptop)
 
