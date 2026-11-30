@@ -45,6 +45,7 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `python -m vla.libero_eval --precision native` | Full baseline-protocol run: 4 suites × 10 tasks × 10 episodes = 400 episodes, seed 1000, into `results/phase1/`. Takes 35 to 40 minutes. |
 | `python -m vla.libero_eval --precision fp32` | Same, in another precision mode. Modes: `native`, `fp32`, `tf32`, `fp16` (D-022). |
 | `python -m vla.libero_eval --precision native --policy-override num_steps=5` | Overrides a policy config field for the run. Here: 5 flow-matching (denoising) steps instead of 10. The record name gets the suffix `_num_steps5`. |
+| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25` | The working configuration from 2026-11-27: 3 denoising steps, 25 of the 50 actions executed per chunk (D-025, D-028). Later optimizations build on it. |
 | `python -m vla.libero_eval --precision native --policy-override n_action_steps=10` | Executes 10 of the 50 actions in each chunk before predicting the next one (D-021). |
 | `... --policy-override num_steps=5 --policy-override n_action_steps=25 --tag fast` | Combines overrides; `--tag` replaces the automatic record-name suffix. |
 | `python -m vla.libero_eval --precision native --suites libero_spatial --task-ids 0 --episodes 2 --results-suite tmp/dev` | A small custom run: one suite, one task, two episodes. |
@@ -57,6 +58,7 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 |---------|--------------|
 | `python scripts/summarize_results.py` | One line per record in `results/phase1/`: success, p50/p99 latency, peak memory, denoising steps, `n_action_steps`, commit. A `*` after the commit means the tree was dirty. |
 | `python scripts/summarize_results.py results/tmp/dev --name num_steps` | Same, for any suite directory, filtered by record name. |
+| `python scripts/compare_paired.py BASE.json VARIANT.json [...]` | Paired comparison of success, episode by episode, with the exact McNemar p-value (D-026). Takes harness records (from 2026-11-27 on) or lerobot `eval_info.json` files; those of the earlier runs are in `results/phase1/lerobot_eval_info/`. |
 | `rm -rf results/tmp/*` | Deletes scratch records and lerobot output. Everything under `results/tmp/` is gitignored. |
 | `du -sh ~/.cache/huggingface ~/.cache/libero results/tmp` | Disk used by model downloads, LIBERO assets and scratch output. |
 | `df -h /` | Free disk space (about 49 GB on 2026-11-18). |
@@ -67,6 +69,7 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 |---------|--------------|
 | `git --no-pager log --oneline -10` | Recent commits. Records store the commit they ran from. |
 | `git add -A && git commit -m "..."` | Commits code, docs and curated results together (D-013). No co-author trailer (D-018). |
+| `git switch rtx && git merge origin/mlx` | RTX laptop work goes on the `rtx` branch. The `mlx` branch merges both lines (D-027); merge it into `rtx` before editing shared docs. |
 | `git --no-pager diff --stat` | Summary of uncommitted changes. |
 
 ## Mac (MacBook M4 Pro)
@@ -82,9 +85,9 @@ The `sixgig` environment has been created and verified on Apple silicon. See [pr
 | `conda env update -f env/osx-arm64.yml --prune` | Updates the existing Mac environment from the checked-in spec, including the explicit `hf-libero` dependency. |
 | `python scripts/setup_libero.py` | LIBERO config, same as on Linux. |
 | `python -m vla.libero_eval --device mps --precision native` | Runs the full Mac baseline (400 episodes). This is a long run; commit source changes first so benchmark records are clean. |
-| `python -m vla.libero_eval --backend mlx --precision native --latency-only --results-suite tmp/mac-dev` | Short LIBERO check with the network in MLX (D-025). lerobot's processing runs on the CPU; records are named `*_mlx_<precision>` and report MLX peak memory. |
+| `python -m vla.libero_eval --backend mlx --precision native --latency-only --results-suite tmp/mac-dev` | Short LIBERO check with the network in MLX (D-029). lerobot's processing runs on the CPU; records are named `*_mlx_<precision>` and report MLX peak memory. |
 | `python -m vla.libero_eval --backend mlx --precision native` | Full 400-episode run with the MLX backend (about 35 minutes). `--policy-override` works as with PyTorch. |
-| `python -m vla.mlx_parity --seed 0` | Compares the MLX port with lerobot's PyTorch model stage by stage against an FP32 reference (D-025). Prints `PASS` when MLX's error stays within 1.5x of PyTorch-native's. Takes about a minute. |
+| `python -m vla.mlx_parity --seed 0` | Compares the MLX port with lerobot's PyTorch model stage by stage against an FP32 reference (D-029). Prints `PASS` when MLX's error stays within 1.5x of PyTorch-native's. Takes about a minute. |
 | `python -c "import torch; print(torch.backends.mps.is_available())"` | Checks that PyTorch can use the Apple GPU. Should print `True`. |
 | `python -c "import mlx.core as mx; print(mx.default_device(), mx.ones(3) * 2)"` | Checks that MLX runs on the GPU. Should print `Device(gpu, 0)`. |
 | `MUJOCO_GL=cgl python -c "import mujoco; m = mujoco.MjModel.from_xml_string('<mujoco><worldbody><body><geom size=\".1\"/></body></worldbody></mujoco>'); r = mujoco.Renderer(m); r.update_scene(mujoco.MjData(m)); print(r.render().shape)"` | Checks that MuJoCo renders offscreen on macOS (`cgl` replaces Linux's `egl`). Should print `(240, 320, 3)`. |

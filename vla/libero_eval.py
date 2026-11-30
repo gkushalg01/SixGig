@@ -258,7 +258,14 @@ def run(args) -> list[Path]:
         synchronize()
         b.metrics.update(_device_memory_metrics(torch, args.accel))
         b.metrics["per_task"] = [
-            {"suite": t["task_group"], "task_id": t["task_id"], "successes": sum(map(bool, t["metrics"]["successes"])), "episodes": len(t["metrics"]["successes"])}
+            {
+                "suite": t["task_group"],
+                "task_id": t["task_id"],
+                "successes": sum(map(bool, t["metrics"]["successes"])),
+                "episodes": len(t["metrics"]["successes"]),
+                # Per-episode outcomes, in seed order, for paired comparisons between variants.
+                "episode_successes": [bool(s) for s in t["metrics"]["successes"]],
+            }
             for t in info.get("per_task", [])
         ]
         b.set_task_result(overall["n_success"], overall["n_episodes"], seeds=range(args.seed, args.seed + args.episodes))

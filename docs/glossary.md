@@ -37,7 +37,7 @@ Terms for everything this project implements or depends on. Each entry says what
 - **Strongly typed network:** a TensorRT network whose layer precisions follow the declared tensor types instead of being chosen by the builder. Used for all engines; see D-017.
 - **TensorRT network API:** building a TensorRT network layer by layer in code (matrix multiply, elementwise, activation) rather than importing ONNX. Used by the Phase 0 smoke test.
 - **`torch.compile`:** PyTorch's just-in-time compiler. It is the fallback when TensorRT export fails.
-- **MLX:** Apple's array framework for Apple-silicon unified memory. Used for the VLA port and the VLM planner on the Mac. The SmolVLA port is in [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py) (D-025).
+- **MLX:** Apple's array framework for Apple-silicon unified memory. Used for the VLA port and the VLM planner on the Mac. The SmolVLA port is in [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py) (D-029).
 - **Teacher forcing (parity check):** evaluating two implementations of one denoising step at the same input x_t, taken from a reference trajectory, instead of letting each follow its own trajectory. It isolates per-step implementation error from the flow's sensitivity to small differences. Used by `vla/mlx_parity.py`.
 - **Pareto frontier:** the set of configurations where no other configuration is better on every axis at once. Here the axes are task success, latency and VRAM. It is the headline chart of Phase 1.
 
@@ -101,6 +101,8 @@ Terms for everything this project implements or depends on. Each entry says what
 - **p50 / p95 / p99:** latency percentiles. p99 shows the worst-case behaviour that matters for control.
 - **Thermal throttling:** a laptop GPU lowering its clocks when hot, which distorts benchmarks unless recorded.
 - **Task success rate:** the fraction of seeded episodes in which the robot completes the task.
+- **Paired comparison / McNemar test:** two variants evaluated on the same tasks and seeds are compared episode by episode. Only discordant episodes (solved by one variant and not the other) carry information, and the exact McNemar test asks whether they split evenly. It is more sensitive than comparing two independent 95% intervals. See D-026 and [`scripts/compare_paired.py`](../scripts/compare_paired.py).
+- **Fixed cost vs per-step cost:** a linear fit of chunk latency against denoising steps. The fixed part (image encoding and the VLM prefix, once per chunk) does not shrink with fewer steps; the per-step part is the action expert.
 
 ## Environment
 

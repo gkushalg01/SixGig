@@ -8,12 +8,13 @@ The next session starts from this list. Everything below it is history. Frequent
 
 1. **Activate the environment:** `conda activate sixgig` (or prefix commands with `conda run -n sixgig`), then `cd /home/ats/workspace/SixGig`. If `~/.libero/config.yaml` is missing, run `python scripts/setup_libero.py`.
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
-3. **Phase 1 optimization has started** ([plan.md](./plan.md), Phase 1 step 2). The wrapper now takes `--policy-override KEY=VALUE` (D-023). Each step gets its own result file, run with the full 400 episodes (about 35 to 40 minutes per run) and compared with `native` using `python scripts/summarize_results.py`. Order, cheapest first:
-   - fewer denoising steps: `num_steps=5` is done (64.5% at 91.3 ms, see the log). Next run `num_steps=3`, which the fit predicts at about 62 ms, then `2` if success holds;
-   - `n_action_steps=25`, which raised MLX success from 64.8% to 74.8% (see the 2026-11-27 log). Run it on the RTX too. `n_action_steps=10` is dropped (user decision, 2026-11-27);
-   - `torch.compile`, then INT8 and 4-bit quantization, then TensorRT. These need new wrapper hooks, not just config overrides.
+3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order on the RTX, cheapest first:
+   - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
+   - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). 10 actions was run on the RTX only; on the Mac it was dropped (user decision);
+   - **next:** `torch.compile`, then INT8 and 4-bit quantization, then TensorRT, each on top of the working configuration (`--policy-override num_steps=3 --policy-override n_action_steps=25`). These need new wrapper hooks, not just config overrides. The fixed prefix (about 41 ms of the 70 ms) is now the main target.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-025) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. `n_action_steps=25` raises success to 74.8% at the same per-chunk latency. Next on the Mac: combine the two (`num_steps=3` with `n_action_steps=25`). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). See the latest log entry and **Mac plan** below.
+5. **Branches:** the Mac's MLX work and the RTX's `rtx` branch were merged on the `mlx` branch with a merge commit (D-027). The Mac's MLX-port decision was renumbered from D-025 to D-029, because both sides had used D-025. The RTX side should merge `mlx` into `rtx` after its current run, before further doc edits.
+6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-029) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. `n_action_steps=25` raises success to 74.8% at the same per-chunk latency. Next on the Mac: the RTX working configuration (`num_steps=3` with `n_action_steps=25`), so both machines have a matching point. The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
 
@@ -25,8 +26,8 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 |------|----------|------------|----------------------------|
 | **Done 2026-11-19** | Created the `sixgig` environment from [`env/osx-arm64.yml`](../env/osx-arm64.yml); MPS, MLX, MuJoCo `cgl` rendering and harness tests pass | Nothing | Environment versions recorded in the log below |
 | **Done 2026-11-19** | Ran the full 400-episode SmolVLA baseline on PyTorch MPS: 64.0% success, 206.5 ms in-loop p50, 879 MiB current allocated memory | MPS evaluator and `cgl` rendering support | Records in [`results/phase1/`](../results/phase1/) |
-| **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-025): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
-| In progress | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%), 3 steps (122.1 ms, 65.2%), `n_action_steps=25` (74.8%); next 3 steps with `n_action_steps=25` | MLX port | MLX points for the Pareto chart; `n_action_steps=25` to repeat on the RTX |
+| **Done 2026-11-27** | Ported SmolVLA to MLX (Phase 1 step 3, D-029): 64.8% success at 185.2 ms in-loop p50 | Mac baseline | Records in [`results/phase1/`](../results/phase1/) |
+| In progress | Optimize on MLX: compiled graph (159.5 ms, bit-identical), 5 steps (133.0 ms, 63.8%), 3 steps (122.1 ms, 65.2%), `n_action_steps=25` (74.8%); next 3 steps with `n_action_steps=25`, the RTX working configuration (D-028) | MLX port | MLX points for the Pareto chart; `n_action_steps=25` was repeated on the RTX (76.8% with 3 steps) |
 | Before Phase 3 (can be done any time) | Install ROS 2 Jazzy from RoboStack into the Mac environment and check `ros2 topic list` (D-010) | Mac environment | Whether D-010 holds on macOS, or Phase 3 falls back to Zenoh |
 | Before Phase 3 | Connect the two machines with a wired LAN cable or adapter and measure round-trip time with `ping` | Nothing | Network latency for the Phase 3 budget (D-011) |
 | Phase 3 | Run the MuJoCo sim, camera rendering and the MLX planner on the Mac, talking to the RTX laptop | Phase 1 optimization, Phase 2 CUDA MPPI | — |
@@ -50,6 +51,32 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-30: merged the RTX and Mac lines, paired comparisons across machines
+
+**Done**
+
+- Merged `origin/rtx` (`d676e0b`) into `mlx` with a merge commit (D-027). Both sides had added a D-025; the RTX's D-025 to D-028 keep their numbers and the Mac's MLX-port decision is now D-029.
+- Committed the lerobot `eval_info.json` files of the six curated Mac runs (MPS baseline, both MLX baselines, MLX 5 and 3 steps, MLX `n_action_steps=25`) under `results/phase1/lerobot_eval_info/`, so `compare_paired.py` can pair them (D-026).
+
+| Base | Variant | Success | Lost / gained, p |
+|------|---------|---------|------------------|
+| RTX `native` (63.5%) | MPS `native` | 64.0% | 40 / 42, p = 0.91 |
+| RTX `native` | MLX `native` (compiled) | 64.8% | 41 / 46, p = 0.67 |
+| RTX `native` | MLX `num_steps3` | 65.2% | 40 / 47, p = 0.52 |
+| MLX `native` (64.8%) | MLX `num_steps5` | 63.8% | 32 / 28, p = 0.70 |
+| MLX `native` | MLX `num_steps3` | 65.2% | 29 / 31, p = 0.90 |
+| MLX `native` | MLX `n_action_steps25` (10 steps) | 74.8% | 29 / 69, **p = 6.6e-05** |
+| MLX `n_action_steps25` (10 steps) | RTX `num_steps3_n_action_steps25` | 76.8% | 24 / 32, p = 0.35 |
+
+**Found**
+
+- **The backends agree on success.** MPS and MLX match the RTX baseline episode by episode as closely as RTX variants match each other (about 80% of episodes agree, the rest split evenly). The MLX port does not cost accuracy.
+- **The 25-action gain reproduces on the Mac**, with the same significance as on the RTX, and the two machines' 25-action runs do not differ significantly.
+
+**Next**
+
+- See **Resume here** above.
 
 ### 2026-11-27: MLX: 3 denoising steps, and 25 executed actions per chunk
 
@@ -109,7 +136,7 @@ MLX peak memory is 1433 MiB in all four runs.
 - **Three changes, all bit-identical to eager output** (checked on the checkpoint and by a unit test):
   - the cross-attention layers' K/V projections of the prefix do not depend on the denoising step, so they run once per chunk instead of 10 times (lerobot recomputes them every step): 170.9 -> 167.9 ms;
   - `mx.compile` of the expert step, which is bound by kernel launches (50 tokens per step): -> 156.5 ms;
-  - `mx.compile` of the vision tower and the VLM prefix, which also fuses the FP32-then-round GELU/LayerNorm (D-025) into single kernels: -> 148.1 ms, p99 148.4 ms. Peak memory falls from 2000 to 1433 MiB because intermediates are no longer materialized.
+  - `mx.compile` of the vision tower and the VLM prefix, which also fuses the FP32-then-round GELU/LayerNorm (D-029) into single kernels: -> 148.1 ms, p99 148.4 ms. Peak memory falls from 2000 to 1433 MiB because intermediates are no longer materialized.
 - The evaluator resets MLX's peak counter after converting the weights and records `mlx_compiled`.
 
 **Found**
@@ -136,7 +163,7 @@ MLX peak memory is 1433 MiB in all four runs.
 
 **Done**
 
-- Added [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py), an MLX implementation of SmolVLA's network, and [`vla/mlx_backend.py`](../vla/mlx_backend.py), which runs a lerobot policy's network in MLX. `vla/libero_eval.py --backend mlx` uses it; lerobot keeps pre/post-processing and noise sampling on the CPU (D-025).
+- Added [`vla/mlx_smolvla.py`](../vla/mlx_smolvla.py), an MLX implementation of SmolVLA's network, and [`vla/mlx_backend.py`](../vla/mlx_backend.py), which runs a lerobot policy's network in MLX. `vla/libero_eval.py --backend mlx` uses it; lerobot keeps pre/post-processing and noise sampling on the CPU (D-029).
 - Added [`vla/mlx_parity.py`](../vla/mlx_parity.py), a stage-by-stage comparison with lerobot against a PyTorch FP32 reference, and unit tests for RoPE, pixel shuffle, masks, the timestep embedding and the patch embedding. 17 tests pass.
 - Parity (relative L2 error vs FP32, seed 0; PyTorch-native / MLX): image features 0.94% / 0.99%, prefix K layer 15 1.05% / 1.08%, velocity at step 0 0.68% / 0.61%, step 9 1.27% / 1.25%. Every stage on seeds 0, 3 and 5 is within 1.3x of PyTorch-native.
 - Latency-only smoke (`tmp/mac-dev`, 3 short episodes): 183.5 ms in-loop p50 and 173.7 ms microbenchmark p50, against 209.6 and 200.6 ms for PyTorch MPS. The network alone takes about 156 ms when called directly; the rest is lerobot's CPU-side image resizing and input conversion.
@@ -164,6 +191,84 @@ MLX peak memory is 1433 MiB in all four runs.
 
 - Optimize on MLX (next entry).
 
+
+### 2026-11-27: Phase 1 optimization 4: execute 10 actions per chunk, and choice of 25
+
+**Done**
+
+- Ran the full 400-episode protocol with `num_steps=3` and `n_action_steps=10` in `native` precision, from commit `cd5481f` with a clean tree, on AC power. 37 minutes (5.5 s per episode, more than before because of the extra inferences). Records: `results/phase1/smolvla_*_native_num_steps3_n_action_steps10-*.json`.
+- The user chose 25 actions per chunk for the working configuration (D-028).
+
+| Variant | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | Paired vs 25 actions (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Chunk inferences | Peak allocated |
+|---------|-------------------|--------------|--------------------------------|------------------------------------------|-------------------|--------------------------|------------------|----------------|
+| `native_num_steps3` (50 actions) | 63.0% (252) | 58.2 to 67.6% | 64 / 67 / 72 / 49% | 76 / 21, p = 1.7e-08 | 70.4 / 77.3 ms | 66.7 / 68.5 ms | 1,968 | 923 MiB |
+| `native_num_steps3_n_action_steps25` | 76.8% (307) | 72.4 to 80.6% | 74 / 79 / 86 / 68% | — | 72.9 / 77.0 ms | 70.1 / 70.9 ms | 3,381 | 923 MiB |
+| `native_num_steps3_n_action_steps10` | **80.8%** (323) | 76.6 to 84.3% | 76 / 90 / 88 / 69% | 25 / 41, p = 0.064 | 73.1 / 77.0 ms | 69.9 / 72.1 ms | 7,837 | 923 MiB |
+
+**Found**
+
+- **10 actions is the best success so far, 80.8%**, 17.3 points above the 10-step baseline (paired p = 4.2e-13). Most of the gain over 25 actions is in `libero_object` (79 to 90%); the other suites move by 2 points or less.
+- **The gain from 25 to 10 actions is not significant** (p = 0.064), while it costs 2.3× more chunk inferences. Success rises steeply from 50 to 25 actions and then levels off.
+- **Per-chunk latency does not depend on `n_action_steps`** (70.4, 72.9 and 73.1 ms in the loop), so the cost is only in how often inference runs.
+- At 20 Hz control, a 10-action chunk must arrive within 500 ms and a 25-action chunk within 1.25 s. The current 73 ms fits both, with room for heavier optimizations to trade some latency for memory.
+- `libero_spatial` task 5 is still 0/10, and `libero_10` tasks 0 and 4 are at 3/10.
+
+**Next**
+
+- See **Resume here** above.
+
+### 2026-11-27: Phase 1 optimization 3: execute 25 actions per chunk instead of 50
+
+**Done**
+
+- Ran the full 400-episode protocol with `num_steps=3` and `n_action_steps=25` in `native` precision, from commit `7212874` with a clean tree, on AC power. 32 minutes (4.7 s per episode). Records: `results/phase1/smolvla_*_native_num_steps3_n_action_steps25-*.json`. This is the first record with per-episode outcomes stored in it (D-026).
+- `compare_paired.py` now prints p-values with two significant figures, so very small values no longer show as `0.00`.
+
+| Variant | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | Paired vs `native_num_steps3` (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Chunk inferences | Peak allocated |
+|---------|-------------------|--------------|--------------------------------|---------------------------------------------------|-------------------|--------------------------|------------------|----------------|
+| `native` (10 steps, 50 actions, baseline) | 63.5% (254) | 58.7 to 68.1% | 61 / 69 / 73 / 51% | not significant, p = 0.89 (previous entry) | 142.6 / 158.3 ms | 145.9 / 147.9 ms | 1,960 | 923 MiB |
+| `native_num_steps3` (50 actions) | 63.0% (252) | 58.2 to 67.6% | 64 / 67 / 72 / 49% | — | 70.4 / 77.3 ms | 66.7 / 68.5 ms | 1,968 | 923 MiB |
+| `native_num_steps3_n_action_steps25` | **76.8%** (307) | 72.4 to 80.6% | 74 / 79 / 86 / 68% | 21 / 76, **p = 1.7e-08** | 72.9 / 77.0 ms | 70.1 / 70.9 ms | 3,381 | 923 MiB |
+
+**Found**
+
+- **Re-planning every 25 actions raises success by 13.8 points**, the first significant change in Phase 1. Against the 10-step baseline it is 21 lost and 74 gained, p = 4.2e-08. The 95% interval no longer overlaps the baseline's. This is consistent with D-021: the checkpoint's own setting of 50 open-loop actions was the main reason for its low score.
+- **Every suite improves**, most of all long-horizon `libero_10` (49 to 68%) and `libero_goal` (72 to 86%). `libero_spatial` task 5 is still 0/10.
+- **Per-chunk latency is unchanged** within noise (72.9 against 70.4 ms in the loop), as expected: the chunk is the same size, it is just executed for half as long. **Inference per episode rises** by about 1.7× (3,381 against 1,968 chunks), less than 2× because successful episodes end earlier. Evaluation wall time even fell slightly, because successes end sooner than the step limit.
+- For a real-time controller this is the trade-off to watch: at 25 actions per chunk, the policy must return within the time 25 actions take to execute, not 50.
+
+**Next**
+
+- See **Resume here** above.
+
+### 2026-11-27: Phase 1 optimization 2: denoising-step sweep finished, 3 steps chosen
+
+**Done**
+
+- Resumed on the RTX laptop while the Mac benchmarks. Mac commits on its `main` are not pushed, so RTX work now goes on the local branch `rtx` (D-027).
+- Ran the full 400-episode protocol with `num_steps=3` and `num_steps=2` in `native` precision on 2026-11-19, from commit `85481f0` with a clean tree. 34 and 33 minutes (5.0 and 4.9 s per episode), on AC power. Records: `results/phase1/smolvla_*_native_num_steps{3,2}-*.json`.
+- Added [`scripts/compare_paired.py`](../scripts/compare_paired.py): an exact McNemar test on matched episodes (D-026). The wrapper now stores per-episode outcomes (`episode_successes`) in each record. The lerobot `eval_info.json` files of the seven earlier full runs are committed under `results/phase1/lerobot_eval_info/`, so the paired numbers can be reproduced.
+- Chose 3 steps as the working default for the remaining Phase 1 steps (D-025, the user's choice).
+
+| Variant | Success (400 eps) | 95% interval | Spatial / Object / Goal / Long | Paired vs `native` (base-only / variant-only, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Peak allocated |
+|---------|-------------------|--------------|--------------------------------|--------------------------------------------------|-------------------|--------------------------|----------------|
+| `native` (10 steps, baseline) | 63.5% (254) | 58.7 to 68.1% | 61 / 69 / 73 / 51% | — | 142.6 / 158.3 ms | 145.9 / 147.9 ms | 923 MiB |
+| `native_num_steps5` | 64.5% (258) | 59.7 to 69.0% | 61 / 68 / 76 / 53% | 30 / 34, p = 0.71 | 91.3 / 96.7 ms | 85.9 / 87.7 ms | 923 MiB |
+| `native_num_steps3` | **63.0%** (252) | 58.2 to 67.6% | 64 / 67 / 72 / 49% | 29 / 27, p = 0.89 | **70.4 / 77.3 ms** | 66.7 / 68.5 ms | 923 MiB |
+| `native_num_steps2` | 62.0% (248) | 57.2 to 66.6% | 59 / 63 / 74 / 52% | 33 / 27, p = 0.52 | 61.7 / 66.3 ms | 57.5 / 60.9 ms | 923 MiB |
+
+**Found**
+
+- **Success does not depend on the step count between 2 and 10.** All paired p-values are 0.52 or above. About 85% of episodes have the same outcome as the baseline; the rest split almost evenly. The precision modes behave the same way against `native` (fp16 p = 0.35, fp32 p = 1.00, tf32 p = 0.89).
+- **Latency is linear in the step count.** A least-squares fit over the four points gives about 41 ms fixed plus 10.2 ms per step in the loop (residuals under 1 ms), and 33 ms plus 11.2 ms per step in the microbenchmark. The earlier two-point fit (26 + 12 ms) underestimated the fixed part.
+- **Speed-up over the baseline (in-loop p50):** 1.56× at 5 steps, 2.03× at 3 and 2.31× at 2. At 3 steps the fixed prefix (image encoding and VLM) is already about 58% of the chunk time, so fewer steps have little left to give; `torch.compile`, quantization and TensorRT on the backbone are the next levers.
+- **In-loop stays about 4 ms above the microbenchmark** at 2, 3 and 5 steps, the reverse of the 10-step baseline (D-023).
+- `libero_spatial` task 5 scores 0/10 at every step count and precision, which confirms it is a checkpoint weakness.
+- Memory is unchanged at 923 MiB: the step count only changes how often the action expert runs.
+
+**Next**
+
+- See **Resume here** above.
 
 ### 2026-11-19: Mac environment and MPS baseline
 

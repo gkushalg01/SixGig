@@ -34,7 +34,11 @@ Status values:
 | [D-022](#d-022-precision-modes-convert-by-stored-dtype) | Precision modes convert by stored dtype | Accepted |
 | [D-023](#d-023-wrap-lerobot-eval-instead-of-reimplementing-it) | Wrap `lerobot-eval` instead of reimplementing it | Accepted |
 | [D-024](#d-024-non-interactive-libero-setup) | Non-interactive LIBERO setup | Accepted |
-| [D-025](#d-025-mlx-port-of-the-smolvla-network-only) | MLX port of the SmolVLA network only | Accepted |
+| [D-025](#d-025-three-denoising-steps-as-the-phase-1-working-default) | Three denoising steps as the Phase 1 working default | Accepted |
+| [D-026](#d-026-paired-mcnemar-test-for-success-comparisons) | Paired McNemar test for success comparisons | Accepted |
+| [D-027](#d-027-rtx-work-on-a-local-rtx-branch-while-the-mac-benchmarks) | RTX work on a local `rtx` branch while the Mac benchmarks | Accepted |
+| [D-028](#d-028-execute-25-actions-per-chunk-in-the-working-configuration) | Execute 25 actions per chunk in the working configuration | Accepted |
+| [D-029](#d-029-mlx-port-of-the-smolvla-network-only) | MLX port of the SmolVLA network only | Accepted |
 
 ---
 
@@ -321,6 +325,7 @@ Status values:
   - lerobot also installs `wandb`, which brings in `cwevals`, an evaluation client from CoreWeave. Neither is used by this project.
   - Revision `a24f1f3804` is the Hub PR #1 fix that corrected the state width (6 to 8) and camera metadata. It is the latest commit on `main` as of 2026-11-18.
   - Measured success under lerobot's documented protocol is 63.5%, well below the SmolVLA paper's LIBERO numbers (around 87% average). The rename map and policy settings match the checkpoint's `train_config.json` (chunk size 50, `n_action_steps` 50, 10 denoising steps), and no lerobot-published number for this checkpoint was found. Phase 1 measures changes relative to this baseline. Executing fewer actions per chunk, as lerobot's Pi0.5 reproduction does with `n_action_steps=10`, is a candidate to test.
+  - **Measured 2026-11-27:** with 3 denoising steps, `n_action_steps=25` raises success from 63.0% to 76.8% (paired p = 1.7e-08, D-026). More than half of the gap to the paper comes from open-loop execution of the full 50-action chunk, not the setup.
   - **Measured 2026-11-27 (MLX):** `n_action_steps=25` raises success from 64.8% to 74.8% (95% intervals do not overlap), at 1.76x the chunk inferences. `n_action_steps=10` was not run (user decision). Details are in [progress.md](./progress.md).
 
 ## D-022: Precision modes convert by stored dtype
@@ -384,7 +389,80 @@ Status values:
   - The setup script must be run once per machine.
   - LIBERO downloads its scene assets to `~/.cache/libero/assets` the first time an environment is built.
 
-## D-025: MLX port of the SmolVLA network only
+## D-025: Three denoising steps as the Phase 1 working default
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:**
+  - The denoising-step sweep ran the full 400-episode protocol at 10, 5, 3 and 2 steps in `native` precision. Success was 63.5%, 64.5%, 63.0% and 62.0%, and in-loop p50 was 142.6, 91.3, 70.4 and 61.7 ms.
+  - No step count differs from the 10-step baseline in a paired test (D-026): p = 0.71, 0.89 and 0.52.
+  - Latency fits about 41 ms fixed plus 10.2 ms per step (in-loop). Below 3 steps, each further step saves only about 10 ms, while the fixed prefix becomes most of the cost.
+- **Decision:** Later Phase 1 optimizations (`n_action_steps`, `torch.compile`, quantization, TensorRT) are applied on top of `num_steps=3` and stack cumulatively. Each step is still compared with the 10-step `native` baseline and with the previous step.
+- **Alternatives considered:**
+  - 2 steps. It is 9 ms faster, but its success is the lowest of the sweep. Quantization and TensorRT add their own accuracy risk, so the user chose the step count with more margin.
+  - Keeping 10 steps and testing each optimization in isolation. Clearer attribution, but the resulting numbers would not describe the configuration that will actually be deployed.
+- **Consequences:**
+  - The working configuration runs at 70.4 ms in-loop p50, 2.03× faster than the baseline, at 924 MiB peak.
+  - Records for later steps include `num_steps3` in their names, through the automatic tag or `--tag`.
+  - 2 steps stays on the Pareto chart as a measured point.
+
+## D-026: Paired McNemar test for success comparisons
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:**
+  - Every Phase 1 variant runs the same 400 episodes, with the same tasks and seeds. The 95% intervals of all variants so far overlap, but independent intervals ignore this pairing and are weaker evidence.
+  - Per-episode outcomes were only in lerobot's gitignored `eval_info.json`, so a paired claim could not be reproduced from `results/` (D-012).
+- **Decision:**
+  - Compare success between variants with the exact two-sided McNemar test on matched episodes, using [`scripts/compare_paired.py`](../scripts/compare_paired.py).
+  - From 2026-11-27, harness records store `episode_successes` for each task in `metrics.per_task`.
+  - For the seven full runs made before that change, lerobot's `eval_info.json` files (40 KB each) are committed under `results/phase1/lerobot_eval_info/`. The script reads either format.
+- **Alternatives considered:**
+  - Comparing 95% intervals only. Needs much larger differences to detect anything.
+  - Re-running the old variants to get the new record field. About 4 hours of GPU time for no new information.
+- **Consequences:**
+  - A variant counts as "no change in success" when p ≥ 0.05. With about 60 discordant episodes, only differences of roughly 6 points or more would be detected, so small regressions can still go unnoticed.
+  - All variants measured so far (precision modes and step counts) have p ≥ 0.35 against `native`.
+
+## D-027: RTX work on a local `rtx` branch while the Mac benchmarks
+
+- **Date:** 2026-11-27
+- **Status:** Accepted
+- **Context:** Mac benchmarking has started and has made commits on the Mac's `main` that are not pushed yet. The RTX laptop's `main` matches `origin/main` at `85481f0`. Both sides edit the same documents in `docs/`.
+- **Decision:** Commit RTX work to a local branch `rtx`, started from `85481f0`, and do not push it to `origin/main`. Merge the two lines once the Mac work is pushed.
+- **Alternatives considered:**
+  - Commit on local `main` without pushing. Equivalent, but a named branch makes the divergence explicit.
+  - Push to `origin/main`. This would force the Mac to resolve conflicts in the shared docs before it can push.
+- **Consequences:**
+  - Records from the RTX side store `rtx` commit hashes, which stay valid after the merge if it is a merge commit rather than a rebase.
+  - Expect conflicts in `docs/progress.md` (Resume here, Status, Log) and possibly `docs/commands.md` when merging. Keep both sides' log entries, newest first.
+  - **Merged 2026-11-30** on the `mlx` branch. Both sides had used D-025, so the Mac's MLX-port decision was renumbered to D-029. Before adding a decision, check the other machine's branch for IDs already taken.
+
+## D-028: Execute 25 actions per chunk in the working configuration
+
+- **Date:** 2026-11-27
+- **Status:** Accepted. Extends D-025.
+- **Context:**
+  - The checkpoint predicts 50-action chunks and by default executes all 50 before predicting again. With 3 denoising steps (D-025), executing fewer actions per chunk gave:
+
+    | `n_action_steps` | Success (400 eps) | Paired p vs 50 | Chunk inferences | In-loop p50 |
+    |------------------|-------------------|----------------|------------------|-------------|
+    | 50 | 63.0% | — | 1,968 | 70.4 ms |
+    | 25 | 76.8% | 1.7e-08 | 3,381 | 72.9 ms |
+    | 10 | 80.8% | 1.4e-14 | 7,837 | 73.1 ms |
+
+  - 10 against 25 is not significant: 25 lost and 41 gained, p = 0.064 (D-026).
+  - LIBERO runs at 20 Hz, so a chunk must be ready within 1.25 s at 25 actions and 500 ms at 10. Both budgets are far above the 73 ms chunk latency.
+- **Decision:** The working configuration for the remaining Phase 1 steps is `num_steps=3` and `n_action_steps=25`, passed as `--policy-override num_steps=3 --policy-override n_action_steps=25`.
+- **Alternatives considered:**
+  - 10 actions. It has the highest success, but the gain over 25 is not significant, and it needs 2.3× more inferences. With synchronous chunking, inference blocks about 13% of wall time instead of about 5%. The user chose 25.
+  - Keep 50. It is clearly worse on success.
+- **Consequences:**
+  - The reference point for the next steps is 76.8% success at 72.9 ms in-loop p50 and 923 MiB.
+  - 10 actions stays on the Pareto chart as a measured point. It is the candidate to revisit once asynchronous chunking hides inference latency.
+  - Later records carry `num_steps3_n_action_steps25` in their names, unless `--tag` is set.
+
+## D-029: MLX port of the SmolVLA network only
 
 - **Date:** 2026-11-27
 - **Status:** Accepted
