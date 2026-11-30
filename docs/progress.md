@@ -12,9 +12,10 @@ The next session starts from this list. Everything below it is history. Frequent
    - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
    - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps with 10 actions gives 81.25%, matching the RTX's 80.8% (p = 0.88);
    - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
-   - **next:** INT8 quantization, then TensorRT, then prefix caching, each on top of the working configuration. These are the remaining mandatory steps in [plan.md](./plan.md); 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. Quantization needs a new wrapper hook, applied before `--compile`. CUDA graphs saved only about 1 ms, so the compiled chunk is GPU-bound: the remaining gains have to cut compute.
+   - INT8 quantization: **done, not adopted.** `--quantize w8a8` (INT8 weights and activations in the vision tower, connector and VLM) scores 74.0% at 30.7 ms in-loop p50, 1.40× faster, with no significant change in success (p = 0.31). The user kept compiled BF16 as the working configuration; W8A8 is a Pareto point (D-032);
+   - **next:** TensorRT, then prefix caching, each on top of the compiled BF16 working configuration. These are the remaining mandatory steps in [plan.md](./plan.md); 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. CUDA graphs saved only about 1 ms, so the compiled chunk is GPU-bound: the remaining gains have to cut compute. The GPU time is mostly BF16 GEMMs and attention, with the vision tower (two 1,024-patch images) the largest stage (D-032).
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-032).
+5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-033).
 6. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%; at 3 steps and 10 actions, success is 81.25% at 113.1 ms. Next on the Mac: 3 steps with 25 actions, the RTX working configuration before `torch.compile`, so the 25- and 10-action points can be compared at the same step count. `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
 Still open from Phase 0: ROS 2 (Phase 2).
@@ -52,6 +53,32 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-30: Phase 1 optimization 6: INT8 quantization (W8A8)
+
+**Done**
+
+- Profiled one compiled chunk of the working configuration with synthetic inputs of the real shapes: 38.3 ms of GPU kernel time in a 39.1 ms chunk, led by GEMMs (about 75%, mostly BF16) and memory-efficient attention (15%). Eager, with a sync between stages: vision tower and connector 12.5 ms per image, VLM prefix 9.8 ms, each denoising step 9.1 ms.
+- Benchmarked compiled dynamic W8A8 GEMMs (`torch._int_mm`) against BF16 at the model's shapes: 1.77 to 1.84× on the vision MLP, 1.48× on vision attention projections, 1.33 to 1.39× on the VLM prefix, 0.91× on the 50-token action expert.
+- Added `--quantize w8a8` to [`vla/libero_eval.py`](../vla/libero_eval.py), implemented in [`vla/quantize.py`](../vla/quantize.py) (D-032), with tests in [`bench/tests/test_quantize.py`](../bench/tests/test_quantize.py). It replaces the 185 linears of the vision tower, connector and VLM text model, after the precision conversion and before `--compile`. The expert stays BF16, at the user's choice. A latency-only check had 0 graph breaks.
+- Ran the full 400-episode protocol with `--quantize w8a8 --compile reduce-overhead` on top of 3 steps and 25 actions, from commit `0f9ed6d` with a clean tree, on AC power. 30 minutes. Records: `results/phase1/smolvla_*_native_num_steps3_n_action_steps25_w8a8_compile_reduce_overhead-*.json`.
+
+| Variant | Success (400 eps) | Spatial / Object / Goal / Long | Paired vs compiled BF16 (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 / p99 | Chunk inferences | Peak allocated |
+|---------|-------------------|--------------------------------|--------------------------------------------|-------------------|--------------------------|------------------|----------------|
+| `..._compile_reduce_overhead` (working configuration) | 76.0% (304) | 72 / 84 / 80 / 68% | — | 43.1 / 44.1 ms | 41.5 / 42.2 ms | 3,405 | 925 MiB |
+| `..._w8a8_compile_reduce_overhead` | 74.0% (296) | 73 / 80 / 77 / 66% | 28 / 20, p = 0.31 | **30.7 / 31.8 ms** | 30.8 / 31.8 ms | 3,453 | 672 MiB (990 MiB while converting) |
+
+**Found**
+
+- **W8A8 is 1.40× faster** than compiled BF16 (43.1 to 30.7 ms in-loop p50) and 4.6× faster than the 10-step baseline. Against eager 3 steps / 25 actions, success is 296 against 307 (36 lost, 25 gained, p = 0.20).
+- **Success drops 2 points, not significantly.** With about 50 discordant episodes the test only detects differences of roughly 6 points (D-026), so a small regression is possible.
+- **Numerical error is about 6× BF16's.** On a real LIBERO observation, against an FP32 reference: image features 3.6% (BF16 0.6%), layer-15 prefix V 6.3% (1.3%), actions 3.9% (0.6%). The most sensitive linears are vision `fc2`, VLM `down_proj` and VLM q/k/v (D-032).
+- **Memory:** steady-state peak 672 MiB against 922 MiB. The in-loop record shows 990 MiB because its peak counter covers the one-time weight conversion (measured at 989.6 MiB).
+- **The user kept compiled BF16 as the working configuration.** W8A8 is a Pareto point.
+
+**Next**
+
+- See **Resume here** above.
 
 ### 2026-11-30: `main` is the common branch again
 

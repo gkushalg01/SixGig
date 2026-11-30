@@ -534,3 +534,25 @@ Status values:
   - Records keep pointing at valid commits, since branches are merged, not rebased (as in D-027).
   - Conflicts in `docs/progress.md` (Resume here, Status, Log) move to merges into `main`. Keep both sides' log entries, newest first.
   - On 2026-11-30, `main`, `rtx` and `mlx` were all brought to the same commit.
+
+## D-032: W8A8 INT8 quantization as a measured point, not the working configuration
+
+- **Date:** 2026-11-30
+- **Status:** Accepted. Extends D-029.
+- **Context:**
+  - A stage profile of the compiled working configuration (D-029) found 38.3 ms of GPU kernel time per 39.1 ms chunk, mostly BF16 GEMMs and attention. Eager stage times: vision tower and connector 12.5 ms per image (two images), VLM prefix 9.8 ms, each denoising step 9.1 ms. Weight-only INT8 would save memory traffic, but the chunk is compute-bound, so only INT8 tensor-core math can help.
+  - Compiled GEMM microbenchmarks at SmolVLA shapes, dynamic W8A8 against BF16: vision MLP (1,024 tokens) 1.77 to 1.84×, vision attention projections 1.48×, VLM prefix (177 tokens) 1.33 to 1.39×, action expert (50 tokens) 0.91×.
+  - torchao was not installed; its torch 2.14 compatibility is unverified.
+- **Decision:**
+  - [`vla/quantize.py`](../vla/quantize.py) replaces every `nn.Linear` in the vision tower, connector and VLM text model (72 + 1 + 112) with `Int8Linear`: symmetric INT8 weights per output channel, INT8 activations per token at run time, INT32 accumulation through `torch._int_mm`, FP32 rescale and bias, output in the input dtype. The user chose this own module over torchao (no new dependency). The action expert and the FP32 projections stay as stored.
+  - `--quantize w8a8` in [`vla/libero_eval.py`](../vla/libero_eval.py) applies it after the precision conversion and before `--compile`. CUDA only. Records store `params.quantize` and `metrics.quantize`, and names get `_w8a8`.
+  - The full 400-episode run scored 74.0% at 30.7 ms in-loop p50 (1.40× compiled BF16), with no significant change in success (p = 0.31). The user kept compiled BF16 as the working configuration, because the 2-point drop is within what the paired test cannot detect (D-026) and W8A8 has about 6× BF16's action error. W8A8 stays on the Pareto chart.
+- **Alternatives considered:**
+  - torchao `Int8DynamicActivationInt8Weight`. Same scheme, adds a dependency.
+  - Quantizing the expert too. Its GEMMs are slower in INT8 at 50 tokens.
+  - Mixed precision keeping the most sensitive layers in BF16 (vision `fc2`, VLM `down_proj` and q/k/v; see Consequences). Not run.
+  - Weight-only INT8. Does not cut compute.
+- **Consequences:**
+  - Against an FP32 reference on a real LIBERO observation, W8A8's relative error is 4.4 to 6.4× BF16-native's at every stage (image features 3.6%, prefix K/V 2.9 to 6.3%, actions 3.9%); the largest executed-action difference is 0.072 against 0.018 for BF16, with actions up to 2.55. Quantizing one group of linears at a time, vision `fc2` (3.6× native action error), VLM `down_proj` (3.5×) and VLM q/k/v (3.1×) contribute most; VLM `o_proj` (1.3×) and the connector (1.3×) least.
+  - Weights drop from 508 MB to 254 MB for the replaced linears, and the microbenchmark peak from 922 to 672 MiB. The in-loop record's 990 MiB peak is the one-time conversion transient (measured at 989.6 MiB), because that record's peak counter is reset before the policy loads.
+  - TensorRT and prefix caching build on compiled BF16. TensorRT's own INT8 or FP8 paths, if tried, should be compared with this point.
