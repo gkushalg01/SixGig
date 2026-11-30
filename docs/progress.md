@@ -10,7 +10,7 @@ The next session starts from this list. Everything below it is history. Frequent
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
 3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order on the RTX, cheapest first:
    - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
-   - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps give 74.25% with 25 actions and 81.25% with 10, matching the RTX at both (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011), so the evidence for 10 over 25 is now stronger than the RTX's p = 0.064 alone. The working configuration stays at 25 unless the user chooses otherwise;
+   - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps give 74.25% with 25 actions and 81.25% with 10, matching the RTX at both (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011), so the evidence for 10 over 25 is now stronger than the RTX's p = 0.064 alone. The user reviewed this and kept 25;
    - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
    - **next:** INT8 quantization, then TensorRT, then prefix caching, each on top of the working configuration. These are the remaining mandatory steps in [plan.md](./plan.md); 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. Quantization needs a new wrapper hook, applied before `--compile`. CUDA graphs saved only about 1 ms, so the compiled chunk is GPU-bound: the remaining gains have to cut compute.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
@@ -75,7 +75,7 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 
 **Next**
 
-- User: decide whether the 10-action MLX result changes the working configuration (D-028). The evidence for 10 over 25 is stronger than when 25 was chosen, but 10 still needs about 2.3× more inferences.
+- The user reviewed the 10-action MLX result and kept 25 actions in the working configuration (D-028). 10 still needs about 2.3× more inferences.
 - The MLX action-count points for the Pareto chart are complete. Remaining Mac tasks are ROS 2 from RoboStack and the wired-LAN round trip, both before Phase 3 (Mac plan).
 
 ### 2026-11-30: `main` is the common branch again

@@ -465,7 +465,7 @@ Status values:
 - **Consequences:**
   - The reference point for the next steps is 76.8% success at 72.9 ms in-loop p50 and 923 MiB.
   - 10 actions stays on the Pareto chart as a measured point. It is the candidate to revisit once asynchronous chunking hides inference latency.
-  - The Mac results add measured MLX points but do not change the choice of 25 actions as the working configuration. The MLX 10-against-25 result (p = 0.0011) strengthens the case for 10, so the choice is open for the user to revisit.
+  - The Mac results add measured MLX points but do not change the choice of 25 actions as the working configuration. The MLX 10-against-25 result (p = 0.0011) strengthens the case for 10; on 2026-11-30 the user reviewed it and kept 25.
   - Later records carry `num_steps3_n_action_steps25` in their names, unless `--tag` is set.
 
 ## D-029: `torch.compile` through a wrapper hook, in `reduce-overhead` mode
