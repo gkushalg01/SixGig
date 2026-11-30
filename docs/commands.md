@@ -69,6 +69,12 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `python -m vla.trt_vision check --mode int8 --images build/trt/images_seed2000.pt` | Builds or loads the engine and writes `smolvla_vision_trt_<mode>` to `results/phase1/`: per-image latency against compiled PyTorch, and image-feature error against FP32 on 64 held-out images. Capture the held-out images first with `capture --seed 2000`. Use `--results-suite tmp/dev` for scratch runs. |
 | `rm -rf build/trt/*.engine` | Deletes the cached engines. They rebuild on the next run, for example after a TensorRT or driver change. |
 
+## Phase 1: prefix-caching ablation (`vla/prefix_cache.py`)
+
+| Command | What it does |
+|---------|--------------|
+| `for v in cache nocache hoist; do python -m vla.prefix_cache --variant $v --compile reduce-overhead; done` | Times `sample_actions` at 3 denoising steps on real-shaped inputs, one process per variant: lerobot's in-chunk prefix cache, the prefix recomputed every step, and the expert's cross-attention K/V projections hoisted out of the loop (D-036). Writes `smolvla_prefix_cache_<variant>_num_steps3_compile_reduce_overhead` to `results/phase1/`, each with its output error against `cache`. About 1 minute per variant. Drop `--compile` for eager; use `--results-suite tmp/dev` for scratch runs. |
+
 ## Results
 
 | Command | What it does |

@@ -22,7 +22,7 @@ Terms for everything this project implements or depends on. Each entry says what
 - **Action chunking:** predicting a short sequence of future actions in one inference instead of one action per step. SmolVLA predicts 50 actions; `n_action_steps` controls how many are executed before predicting again. See D-028.
 - **Asynchronous action chunking:** computing the next chunk while the robot executes the current one, which hides inference latency. Phase 1.
 - **Flow matching / denoising steps:** the iterative refinement some VLA action heads use to produce actions. Fewer steps means lower latency but possibly lower accuracy. Phase 1.
-- **Prefix caching (KV cache reuse):** reusing attention keys and values for the unchanged prompt and image tokens across inference calls. Phase 1.
+- **Prefix caching (KV cache reuse):** reusing attention keys and values for the unchanged prompt and image tokens instead of recomputing them. In SmolVLA the prefix (images, language, state) is cached once per chunk and reused by every denoising step; it cannot be reused across chunks, because image and language tokens attend to each other. See D-036.
 - **Constrained decoding:** forcing a language model's output to follow a grammar or schema, such as JSON subtasks, so the robot can parse it. Phase 3.
 - **Imitation learning:** training a policy from demonstrations. The VLAs used here are pretrained this way.
 - **Open-vocabulary detection:** detecting objects named in free text rather than from a fixed class list. Stretch goal P4.

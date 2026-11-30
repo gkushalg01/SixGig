@@ -45,6 +45,7 @@ Status values:
 | [D-033](#d-033-conda-numpy-226-with-accelerate-blas-in-the-mac-environment) | Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment | Accepted |
 | [D-034](#d-034-nvidia-driver-580-from-ubuntus-repository-with-nvidia-drmmodeset0) | NVIDIA driver 580 from Ubuntu's repository, with `nvidia-drm.modeset=0` | Accepted |
 | [D-035](#d-035-tensorrt-int8-vision-tower-with-smoothquant-as-measured-points-not-the-working-configuration) | TensorRT INT8 vision tower with SmoothQuant, as measured points, not the working configuration | Accepted |
+| [D-036](#d-036-prefix-caching-is-lerobots-in-chunk-kv-cache-nothing-further-is-cached) | Prefix caching is lerobot's in-chunk KV cache; nothing further is cached | Accepted |
 
 ---
 
@@ -644,3 +645,30 @@ Status values:
   - **Build cost.** The first run builds the engine in 16 to 22 s; later runs load it from `build/trt/`.
   - **Fragility.** The export depends on transformers' SigLIP internals and the legacy TorchScript exporter, which PyTorch has deprecated. A transformers or torch upgrade must re-check `vla.trt_vision check`.
   - The calibration covers the working configuration's image distribution. A different camera setup or task suite needs a new capture.
+
+## D-036: Prefix caching is lerobot's in-chunk KV cache; nothing further is cached
+
+- **Date:** 2026-11-30
+- **Status:** Accepted. Closes the last mandatory Phase 1 step; extends D-029.
+- **Context:**
+  - lerobot's `sample_actions` already caches the prefix within a chunk (`use_cache=True` in the checkpoint): the two images, language and state go through the 16 VLM layers once, every layer's post-RoPE K/V is kept in a `DynamicCache`, and each denoising step attends to it. Every Phase 1 record since the baseline uses this path.
+  - **Nothing can be cached across chunks.** Image and language tokens all have `att_mask` 0, so they attend to each other in both directions; every prefix K/V depends on the current images, which change every chunk. Only the state token is causal, and it comes last. The constant language embedding lookup is negligible.
+  - **One in-chunk redundancy is left.** In the 8 cross-attention layers (odd indices; the even ones are self-attention), the action expert passes the cached prefix K/V through its own `k_proj`/`v_proj` at every denoising step, although they are the same for all steps of the chunk.
+  - The prefix is 177 tokens: 2 × 64 image tokens, the language padded to 48 (`pad_language_to=max_length`) and 1 state token. LIBERO prompts are 5 to 22 tokens (libero_spatial task 0: 20), so 28 of the 177 are padding, masked out of attention.
+- **Decision:**
+  - [`vla/prefix_cache.py`](../vla/prefix_cache.py) measures three variants at the working configuration's 3 denoising steps, on real-shaped inputs (random pixels, the tokenized prompt of libero_spatial task 0, random state, fixed noise): `cache` (lerobot as is), `nocache` (the prefix recomputed with the suffix at every step, as in training) and `hoist` (the expert's cross-attention K/V projections computed once per chunk). Records `results/phase1/smolvla_prefix_cache_*.json`, from commit `7e6546a` with a clean tree, 200 iterations each:
+
+    | Variant | Eager p50 | `reduce-overhead` p50 / p99 | Output vs `cache` |
+    |---------|-----------|-----------------------------|-------------------|
+    | `cache` (working configuration) | 62.3 ms | 40.0 / 40.7 ms | — |
+    | `nocache` | 69.4 ms | 50.0 / 50.6 ms | 0.55% relative error (BF16 rounding; eager 0.69%) |
+    | `hoist` | 62.0 ms | 39.7 / 40.4 ms | bit-identical |
+
+  - **The user chose to record this as done with no inference change.** The working configuration stays compiled BF16 with lerobot's cache (D-029).
+- **Alternatives considered:**
+  - Adopting `hoist` as a flag. Bit-identical, so success could not change, but it saves only 0.35 ms (0.9%) compiled, consistently across repeats (0.28 to 0.35 ms in scratch runs).
+  - A cross-chunk cache. Not possible without retraining with a causal image-then-language mask.
+  - Padding the language to its own length instead of 48 tokens (`pad_language_to=longest`). Not prefix caching, and not measured; it would remove the 28 padding tokens from the prefix, equivalent up to rounding because padded tokens are masked and position ids skip them.
+- **Consequences:**
+  - The in-chunk cache is worth 10.0 ms per chunk compiled (1.25×) and 7.1 ms eager. Without it, each of the 2 steps after the first reruns the 177-token VLM prefix, about 5 ms compiled, so a denoising step would cost about 7.7 ms instead of about 2.7 ms (D-035).
+  - All mandatory Phase 1 optimization steps are done ([plan.md](./plan.md)). The 40.0 ms here is a synthetic-input microbenchmark; the working configuration's recorded latency is 43.1 ms in-loop and 41.5 ms microbenchmark p50 (D-029, D-035).

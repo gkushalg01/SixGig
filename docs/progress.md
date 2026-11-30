@@ -14,9 +14,11 @@ The next session starts from this list. Everything below it is history. Frequent
    - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
    - INT8 quantization: **done, not adopted.** `--quantize w8a8` (INT8 weights and activations in the vision tower, connector and VLM) scores 74.0% at 30.7 ms in-loop p50, 1.40× faster, with no significant change in success (p = 0.31). The user kept compiled BF16 as the working configuration; W8A8 is a Pareto point (D-032);
    - TensorRT: **done, not adopted.** `--trt-vision int8` (the vision tower and connector as a TensorRT INT8 engine, SmoothQuant with static scales calibrated on seed-0 LIBERO images) scores 77.5% at 27.8 ms in-loop p50, 1.55× faster (p = 0.43), with 4.15% action error against FP32 (BF16: 0.84%, W8A8: 4.78%). `int8-fc2-bf16` scores 75.75% at 32.0 ms with 2.89%. The user kept compiled BF16; both are Pareto points (D-035). BF16 TensorRT gains only about 4% (the tower is at the BF16 roofline), and FP8 was ruled out on accuracy;
-   - **next:** prefix caching on top of the compiled BF16 working configuration, the last mandatory step in [plan.md](./plan.md). 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. The compiled chunk is about 31 ms of fixed work (vision tower about 24 ms, VLM prefix about 7 ms) plus about 2.7 ms per denoising step (D-035). In SmolVLA's prefix the language tokens come after the images and attend to them, so the language K/V change with every new image; check what can actually be reused before building it.
+   - prefix caching: **done, no change.** lerobot already caches the prefix K/V within a chunk, and every record since the baseline uses it. An ablation shows it is worth 10.0 ms compiled (1.25×). Nothing can be cached across chunks: image and language tokens attend to each other, so every prefix K/V depends on the current images. Hoisting the expert's per-step cross-attention K/V projections is bit-identical but saves only 0.35 ms (0.9%). The user recorded the step as done with no inference change (D-036);
+   - **all mandatory Phase 1 optimization steps are done.** 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. Untested option found on the way: the checkpoint pads the language to 48 tokens (28 of the 177 prefix tokens are padding); `pad_language_to=longest` would drop them (D-036, Alternatives).
+   - **next:** the Phase 1 deliverable, a Pareto chart of success rate against latency and VRAM for both machines, built from the committed records (in-loop p50 and peak memory from `smolvla_libero_eval_*`, success with the paired results). Then Phase 2: the CUDA MPPI library can start now; only its ROS 2 node needs ROS 2 on the RTX laptop.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-036).
+5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-037).
 6. **RTX driver (D-034):** since 2026-11-27 the laptop runs NVIDIA 580.178.04 from Ubuntu's repository on kernel 6.8.0-149, with `nvidia-drm.modeset=0` and without the D-015 parameters. It fixed the boot freezes that began on 2026-11-17. After any reboot or update, run the driver checks in [commands.md](./commands.md) (Health checks). The user chose to keep the cu126 stack (torch 2.14.1+cu126, `tensorrt-cu12`) although the driver now supports CUDA 13.
 7. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%. At 3 steps, success is 74.25% at 113.5 ms with 25 actions (the RTX working configuration before `torch.compile`) and 81.25% at 113.1 ms with 10. The MLX action-count points for the Pareto chart are now complete. ROS 2 Jazzy from RoboStack is installed in the Mac environment and passes a cross-process topic check (D-010). numpy is pinned to conda's 2.2.6 with Accelerate BLAS to avoid a duplicate `libomp` (D-033). The remaining Mac task before Phase 3 is the wired-LAN round trip, which needs the cable (Mac plan below). `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
@@ -47,7 +49,7 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Install ROS 2 Jazzy from RoboStack (RTX laptop) | 2 | Pending | — |
 | Set up the Mac environment | 0 | Done 2026-11-19 | — |
 | Baseline a small VLA | 1 | Done | — |
-| Optimize VLA inference | 1 | In progress | — |
+| Optimize VLA inference | 1 | Mandatory steps done 2026-11-30; Pareto chart pending | — |
 | Port the VLA to MLX | 1 | Done; MLX step and action-count sweep done 2026-11-30 | — |
 | Build the CUDA MPPI controller | 2 | Pending | ROS 2 (for the node only; the CUDA library can start now) |
 | Integrate the dual-machine stack | 3 | Pending | VLA optimization, CUDA MPPI, Mac environment |
@@ -55,6 +57,32 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Write-up and demo | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-11-30: Phase 1 optimization 8: prefix caching (already in place)
+
+**Done**
+
+- Read lerobot's SmolVLA inference path (`sample_actions`, `embed_prefix`, `SmolVLMWithExpertModel`) to see what the prefix cache covers and what could still be reused.
+- Added [`vla/prefix_cache.py`](../vla/prefix_cache.py), which times `sample_actions` in three variants: `cache` (lerobot as is), `nocache` (the prefix recomputed at every denoising step) and `hoist` (the expert's cross-attention K/V projections of the cached prefix computed once per chunk). Inputs have the real shapes: random pixels, the tokenized prompt of libero_spatial task 0 padded as the preprocessor does, random state, fixed noise.
+- Recorded all three, eager and `reduce-overhead`, at 3 denoising steps from commit `7e6546a` with a clean tree, on AC power: `results/phase1/smolvla_prefix_cache_*.json`, 200 iterations each, GPU at 53 to 70 °C.
+
+| Variant | Eager p50 | `reduce-overhead` p50 / p99 | Output vs `cache` |
+|---------|-----------|-----------------------------|-------------------|
+| `cache` (working configuration) | 62.3 ms | 40.0 / 40.7 ms | — |
+| `nocache` | 69.4 ms | 50.0 / 50.6 ms | 0.55% relative error (eager 0.69%) |
+| `hoist` | 62.0 ms | 39.7 / 40.4 ms | bit-identical |
+
+**Found**
+
+- **Prefix caching was already on.** The checkpoint has `use_cache=True`: the prefix runs through the VLM once per chunk, and each denoising step reads its K/V from a `DynamicCache`. Every Phase 1 record since the baseline uses it. It is worth 10.0 ms per chunk compiled (1.25×) and 7.1 ms eager.
+- **No cross-chunk reuse is possible.** Images and language share `att_mask` 0, so attention runs both ways between them, and every prefix K/V depends on the current images. Only the state token, last, is causal.
+- **What is left is small.** The 8 cross-attention layers re-project the cached prefix K/V through the expert's `k_proj`/`v_proj` at each step. Hoisting it is bit-identical and saves 0.35 ms compiled (0.9%), consistently across repeats (0.28 to 0.35 ms in scratch runs). Inductor does not merge the repeated projections on its own, or `hoist` would gain nothing.
+- **The prefix is 177 tokens**: 2 × 64 image tokens, 48 language tokens (padded; `pad_language_to=max_length`) and 1 state token. LIBERO prompts are 5 to 22 tokens, so 28 of the 177 are masked padding for task 0. Dropping it is a separate, untested option.
+- **The user recorded the step as done with no inference change** (D-036). All mandatory Phase 1 optimization steps are now done.
+
+**Next**
+
+- See **Resume here** above: the Phase 1 Pareto chart, then Phase 2.
 
 ### 2026-11-30: Phase 1 optimization 7: TensorRT INT8 vision tower
 
