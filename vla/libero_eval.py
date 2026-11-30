@@ -5,6 +5,7 @@ with two hooks on the policy it builds:
 
 * the policy is cast to the requested precision (vla/precision.py);
 * with `--quantize w8a8`, the vision tower and VLM linears run in INT8 (vla/quantize.py);
+* with `--trt-vision`, the vision tower and connector run as a TensorRT engine (vla/trt_vision.py);
 * with `--compile`, the inference path is compiled after those conversions (vla/compile.py);
 * with `--backend mlx`, the network runs in MLX on weights converted from that policy
   (vla/mlx_backend.py), while lerobot keeps pre/post-processing on the CPU;
@@ -30,6 +31,7 @@ Examples:
     python -m vla.libero_eval --backend mlx --precision native --latency-only --results-suite tmp/dev
     python -m vla.libero_eval --precision native --compile reduce-overhead --latency-only --results-suite tmp/dev
     python -m vla.libero_eval --precision native --quantize w8a8 --compile reduce-overhead --latency-only --results-suite tmp/dev
+    python -m vla.libero_eval --precision native --trt-vision int8 --compile reduce-overhead --latency-only --results-suite tmp/dev
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ from bench.envinfo import REPO_ROOT  # noqa: E402
 from .compile import COMPILE_MODES, apply_compile, compile_stats  # noqa: E402
 from .precision import PRECISIONS, apply_precision, describe_model  # noqa: E402
 from .quantize import QUANTIZE_SCHEMES, apply_quantize  # noqa: E402
+from .trt_vision import TRT_VISION_MODES  # noqa: E402
 
 POLICY_ID = "lerobot/smolvla_libero"
 # Pinned for reproducibility (D-021): the Hub commit evaluated in Phase 1.
@@ -169,6 +172,10 @@ def run(args) -> list[Path]:
         apply_precision(policy, precision)
         if args.quantize:
             state["quantize"] = apply_quantize(policy, args.quantize)
+        if args.trt_vision:
+            from .trt_vision import apply_trt_vision
+
+            state["trt_vision"] = apply_trt_vision(policy, args.trt_vision)
         if args.compile:
             apply_compile(policy, args.compile)
         state["model"] = describe_model(policy)
@@ -229,6 +236,7 @@ def run(args) -> list[Path]:
         "max_episode_steps": args.max_episode_steps,
         "policy_overrides": args.policy_overrides,
         "quantize": args.quantize,
+        "trt_vision": args.trt_vision,
         "compile_mode": args.compile,
         "mujoco_gl": os.environ.get("MUJOCO_GL"),
         "memory_measurement": MEMORY_MEASUREMENT[args.accel],
@@ -271,6 +279,8 @@ def run(args) -> list[Path]:
         b.metrics.update(_device_memory_metrics(torch, args.accel))
         if args.quantize:
             b.metrics["quantize"] = state["quantize"]
+        if args.trt_vision:
+            b.metrics["trt_vision"] = state["trt_vision"]
         if args.compile:
             b.metrics["compile"] = compile_stats()
         b.metrics["per_task"] = [
@@ -317,6 +327,7 @@ def microbenchmark(args, state: dict, precision) -> Path:
         "policy_overrides": args.policy_overrides,
         "memory_measurement": MEMORY_MEASUREMENT[args.accel],
         "quantize": args.quantize,
+        "trt_vision": args.trt_vision,
         "compile_mode": args.compile,
     }
     synchronize = _device_synchronize(torch, args.accel)
@@ -347,6 +358,8 @@ def microbenchmark(args, state: dict, precision) -> Path:
         b.metrics.update(_device_memory_metrics(torch, args.accel))
         if args.quantize:
             b.metrics["quantize"] = state["quantize"]
+        if args.trt_vision:
+            b.metrics["trt_vision"] = state["trt_vision"]
         if args.compile:
             b.metrics["compile"] = compile_stats()
     return b.output_path
@@ -393,7 +406,13 @@ def main(argv=None) -> int:
         default=None,
         help="w8a8: INT8 weights and activations for the vision tower and VLM linears, after the precision conversion and before --compile (D-032)",
     )
-    parser.add_argument("--tag", default=None, help="record-name suffix (default: built from the overrides, --quantize and --compile)")
+    parser.add_argument(
+        "--trt-vision",
+        choices=TRT_VISION_MODES,
+        default=None,
+        help="run the vision tower and connector as a TensorRT engine: bf16, int8 (SmoothQuant, static scales) or int8-fc2-bf16, before --compile (D-035)",
+    )
+    parser.add_argument("--tag", default=None, help="record-name suffix (default: built from the overrides, --quantize, --trt-vision and --compile)")
     args = parser.parse_args(argv)
     if args.backend == "mlx":
         args.device, args.accel = "cpu", "mlx"
@@ -412,12 +431,16 @@ def main(argv=None) -> int:
         parser.error("--compile applies to the PyTorch backend; the MLX backend compiles its own graph (D-030)")
     if args.quantize and args.accel != "cuda":
         parser.error("--quantize w8a8 uses CUDA INT8 GEMMs (torch._int_mm); it is only available with --device cuda")
+    if args.trt_vision and (args.accel != "cuda" or args.precision != "native" or args.quantize):
+        parser.error("--trt-vision needs --device cuda and --precision native, without --quantize; the engine replaces the vision tower")
     if args.tag is not None:
         tag = args.tag
     else:
         parts = [f"{k}{v}" for k, v in args.policy_overrides.items()]
         if args.quantize:
             parts.append(args.quantize)
+        if args.trt_vision:
+            parts.append("trt_vision_" + args.trt_vision.replace("-", "_"))
         if args.compile:
             parts.append("compile_" + args.compile.replace("-", "_"))
         tag = "_".join(parts)
