@@ -23,6 +23,7 @@ Examples:
     python -m vla.libero_eval --precision native --suites libero_spatial --task-ids 0 --episodes 2 --results-suite tmp/dev
     python -m vla.libero_eval --precision fp16 --latency-only
     python -m vla.libero_eval --precision native --policy-override num_steps=5 --latency-only --results-suite tmp/dev
+    python -m vla.libero_eval --precision native --compile reduce-overhead --latency-only --results-suite tmp/dev
 """
 
 from __future__ import annotations

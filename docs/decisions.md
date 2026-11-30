@@ -38,6 +38,7 @@ Status values:
 | [D-026](#d-026-paired-mcnemar-test-for-success-comparisons) | Paired McNemar test for success comparisons | Accepted |
 | [D-027](#d-027-rtx-work-on-a-local-rtx-branch-while-the-mac-benchmarks) | RTX work on a local `rtx` branch while the Mac benchmarks | Accepted |
 | [D-028](#d-028-execute-25-actions-per-chunk-in-the-working-configuration) | Execute 25 actions per chunk in the working configuration | Accepted |
+| [D-029](#d-029-torchcompile-through-a-wrapper-hook-in-reduce-overhead-mode) | `torch.compile` through a wrapper hook, in `reduce-overhead` mode | Accepted |
 
 ---
 
@@ -458,3 +459,29 @@ Status values:
   - The reference point for the next steps is 76.8% success at 72.9 ms in-loop p50 and 923 MiB.
   - 10 actions stays on the Pareto chart as a measured point. It is the candidate to revisit once asynchronous chunking hides inference latency.
   - Later records carry `num_steps3_n_action_steps25` in their names, unless `--tag` is set.
+
+## D-029: `torch.compile` through a wrapper hook, in `reduce-overhead` mode
+
+- **Date:** 2026-11-30
+- **Status:** Accepted. Extends D-023, D-025 and D-028.
+- **Context:**
+  - lerobot has its own `compile_model` and `compile_mode` config fields. They work as `--policy-override` values, but compile inside the model constructor, before the wrapper's precision conversion and the quantization steps that come next.
+  - With them, dynamo hit a graph break in transformers' `SmolVLMVisionEmbeddings.forward`: boolean-mask indexing of the position ids calls `nonzero`, whose output shape depends on the data, so the whole function fell back to eager.
+  - lerobot always passes `patch_attention_mask=None`, so the mask is all ones.
+  - Latency-only sweep of the working configuration (D-028), microbenchmark p50: eager 63.0 ms, `default` 41.4 ms, `reduce-overhead` 40.0 ms, `max-autotune` 41.0 ms and `max-autotune-no-cudagraphs` 41.7 ms. Peak allocated memory stayed within 921 to 949 MiB.
+- **Decision:**
+  - [`vla/compile.py`](../vla/compile.py) compiles `policy.model.sample_actions` (prefix, KV cache and the denoising loop) after `apply_precision`, through `--compile MODE` in [`vla/libero_eval.py`](../vla/libero_eval.py).
+  - Before compiling, it replaces `SmolVLMVisionEmbeddings.forward` with a copy that sets the position ids with `torch.where` instead of boolean-mask indexing. The result is the same, and the whole inference path compiles as one graph with no breaks.
+  - Records store the mode in `params.compile_mode` and dynamo counters (graph breaks, compiled graphs) in `metrics.compile`. The record-name suffix gets `_compile_<mode>`.
+  - The working configuration adds `--compile reduce-overhead` (CUDA graphs), the user's choice: the fastest mode, with the smallest p99 and no extra memory.
+- **Alternatives considered:**
+  - lerobot's `compile_model`. Compiles before our hooks, and keeps the graph break.
+  - `default`. About 1 ms slower, without CUDA graphs.
+  - `max-autotune`. Slower to compile (about 67 s against 46 s cold) and no faster here.
+  - `torch._dynamo.config.capture_dynamic_output_shape_ops`. Traces `nonzero` instead of removing it, keeping a device-to-host sync.
+- **Consequences:**
+  - Full 400-episode run: 76.0% success (paired against eager 3 steps / 25 actions: 26 lost, 23 gained, p = 0.78) at 43.1 ms in-loop p50, 1.69× faster than eager and 3.31× faster than the 10-step baseline.
+  - CUDA graphs save only about 1 ms over `default`, so the compiled chunk is bound by GPU work, not kernel launches. Further gains have to cut compute: quantization, TensorRT, or fewer image tokens.
+  - The first chunk compiles for 46 to 96 s depending on the mode when the inductor cache is cold, and about 7 s when it is warm. The in-loop warm-up discards it, but `first_chunk_ms` in a record depends on the cache state.
+  - The microbenchmark recompiles once, because its replayed batch holds inference-mode tensors; its warm-up calls absorb this.
+  - The patch depends on transformers' `SmolVLMVisionEmbeddings` internals. A transformers upgrade must re-check it, and `metrics.compile.graph_breaks` should stay 0.

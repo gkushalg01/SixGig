@@ -45,7 +45,10 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `python -m vla.libero_eval --precision native` | Full baseline-protocol run: 4 suites × 10 tasks × 10 episodes = 400 episodes, seed 1000, into `results/phase1/`. Takes 35 to 40 minutes. |
 | `python -m vla.libero_eval --precision fp32` | Same, in another precision mode. Modes: `native`, `fp32`, `tf32`, `fp16` (D-022). |
 | `python -m vla.libero_eval --precision native --policy-override num_steps=5` | Overrides a policy config field for the run. Here: 5 flow-matching (denoising) steps instead of 10. The record name gets the suffix `_num_steps5`. |
-| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25` | The working configuration from 2026-11-27: 3 denoising steps, 25 of the 50 actions executed per chunk (D-025, D-028). Later optimizations build on it. |
+| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25` | 3 denoising steps, 25 of the 50 actions executed per chunk (D-025, D-028), eager. |
+| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead` | The working configuration from 2026-11-30: the same, with `torch.compile` and CUDA graphs (D-029). Later optimizations build on it. The first chunk compiles for about 45 s with a cold cache. |
+| `... --compile default` | Other compile modes: `default`, `reduce-overhead`, `max-autotune-no-cudagraphs`, `max-autotune`. The record name gets `_compile_<mode>`, and `metrics.compile` holds the graph-break count, which should be 0. |
+| `TORCH_LOGS=recompiles,graph_breaks python -m vla.libero_eval ... --compile default` | Prints every dynamo graph break and recompile, with its reason and source line. |
 | `python -m vla.libero_eval --precision native --policy-override n_action_steps=10` | Executes 10 of the 50 actions in each chunk before predicting the next one (D-021). |
 | `... --policy-override num_steps=5 --policy-override n_action_steps=25 --tag fast` | Combines overrides; `--tag` replaces the automatic record-name suffix. |
 | `python -m vla.libero_eval --precision native --suites libero_spatial --task-ids 0 --episodes 2 --results-suite tmp/dev` | A small custom run: one suite, one task, two episodes. |
