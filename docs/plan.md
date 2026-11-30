@@ -70,7 +70,7 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
    Optional steps, skipped unless prompted otherwise:
    - 4-bit quantization: mainly a VRAM saver, and at 923 MiB peak on 6 GB, VRAM is not the constraint;
    - asynchronous action chunking: hides latency rather than reducing it, and at 43.1 ms per chunk against LIBERO's 1.25 s budget (D-028) there is nothing to hide.
-3. **Port to MLX** on the Mac and compare (done, D-030; optimization in progress). With 3 denoising steps and 10 actions, MLX scores 81.25% (325/400) at 113.1 ms in-loop p50; the matching RTX run scores 80.75% (323/400), with no significant paired difference (p = 0.88). The MLX 3-step, 25-action run remains to be measured for a same-step-count comparison with 10 actions.
+3. **Port to MLX** on the Mac and compare (done, D-030). With 3 denoising steps, MLX scores 74.25% (297/400) at 113.5 ms in-loop p50 with 25 actions and 81.25% (325/400) at 113.1 ms with 10. The matching RTX runs score 76.75% and 80.75%, with no significant paired difference at either point (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011).
 
 **Deliverable:** a Pareto chart of success rate against latency and VRAM, for both machines.
 

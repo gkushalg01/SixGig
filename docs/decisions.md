@@ -330,6 +330,7 @@ Status values:
   - **Measured 2026-11-27:** with 3 denoising steps, `n_action_steps=25` raises success from 63.0% to 76.8% (paired p = 1.7e-08, D-026). More than half of the gap to the paper comes from open-loop execution of the full 50-action chunk, not the setup.
   - **Measured 2026-11-27 (MLX):** at 10 denoising steps, `n_action_steps=25` raises success from 64.8% to 74.8% (95% intervals do not overlap), at 1.76x the chunk inferences.
   - **Measured 2026-11-30 (MLX):** at 3 denoising steps, `n_action_steps=10` scores 81.25% (325/400), versus 65.25% (261/400) with 50 actions; paired p = 2.6e-10. Details are in [progress.md](./progress.md).
+  - **Measured 2026-11-30 (MLX):** at 3 denoising steps, `n_action_steps=25` scores 74.25% (297/400); paired p = 0.00031 against 50 actions and 0.0011 against 10.
 
 ## D-022: Precision modes convert by stored dtype
 
@@ -456,7 +457,7 @@ Status values:
 
   - 10 against 25 is not significant: 25 lost and 41 gained, p = 0.064 (D-026).
   - LIBERO runs at 20 Hz, so a chunk must be ready within 1.25 s at 25 actions and 500 ms at 10. Both budgets are far above the 73 ms chunk latency.
-  - **Mac result 2026-11-30:** MLX with 3 steps and 10 actions scores 81.25% (325/400) at 113.1 ms in-loop p50, versus 80.75% (323/400) for the matching RTX configuration; paired p = 0.88. The earlier MLX 25-action run used 10 steps, so it cannot isolate the effect of action count. A 3-step, 25-action MLX run is still needed for that comparison.
+  - **Mac results 2026-11-30:** with 3 steps on MLX, 10 actions score 81.25% (325/400) at 113.1 ms in-loop p50 and 25 actions score 74.25% (297/400) at 113.5 ms. Each matches the RTX run with the same settings (paired p = 0.88 at 10 actions and 0.22 at 25). On MLX, 10 against 25 is significant: 49 gained and 21 lost, p = 0.0011.
 - **Decision:** The working configuration for the remaining Phase 1 steps is `num_steps=3` and `n_action_steps=25`, passed as `--policy-override num_steps=3 --policy-override n_action_steps=25`.
 - **Alternatives considered:**
   - 10 actions. It has the highest success, but the gain over 25 is not significant, and it needs 2.3× more inferences. With synchronous chunking, inference blocks about 13% of wall time instead of about 5%. The user chose 25.
@@ -464,7 +465,7 @@ Status values:
 - **Consequences:**
   - The reference point for the next steps is 76.8% success at 72.9 ms in-loop p50 and 923 MiB.
   - 10 actions stays on the Pareto chart as a measured point. It is the candidate to revisit once asynchronous chunking hides inference latency.
-  - The Mac 10-action result adds a measured MLX point; it does not change the choice of 25 actions as the working configuration.
+  - The Mac results add measured MLX points but do not change the choice of 25 actions as the working configuration. The MLX 10-against-25 result (p = 0.0011) strengthens the case for 10, so the choice is open for the user to revisit.
   - Later records carry `num_steps3_n_action_steps25` in their names, unless `--tag` is set.
 
 ## D-029: `torch.compile` through a wrapper hook, in `reduce-overhead` mode
@@ -514,6 +515,7 @@ Status values:
   - MLX records report `mlx_peak_memory_mib`, a true peak for the network only. lerobot's CPU copy of the policy is not counted.
   - The PyTorch MPS reference computes the timestep embedding in FP32 (`get_safe_dtype`), unlike CPU/CUDA. The port follows CPU/CUDA; the difference is under 1.4e-4 and does not change parity.
   - **Measured 2026-11-30:** compiled MLX with 3 denoising steps and 10 actions scores 325/400 at 113.1 ms in-loop p50 and 1,433 MiB MLX peak. The matching RTX run scores 323/400; a paired test found no significant difference (p = 0.88), not proof of equivalence.
+  - **Measured 2026-11-30:** with 3 steps and 25 actions, MLX scores 297/400 at 113.5 ms in-loop p50, against 307/400 for the matching eager RTX run (p = 0.22).
 
 ## D-031: `main` as the common branch, `rtx` and `mlx` as machine branches
 
