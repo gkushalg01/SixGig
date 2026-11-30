@@ -41,6 +41,7 @@ os.environ.setdefault("TQDM_DISABLE", "1")
 from bench import Benchmark  # noqa: E402
 from bench.envinfo import REPO_ROOT  # noqa: E402
 
+from .compile import COMPILE_MODES, apply_compile, compile_stats  # noqa: E402
 from .precision import PRECISIONS, apply_precision, describe_model  # noqa: E402
 
 POLICY_ID = "lerobot/smolvla_libero"
@@ -109,6 +110,8 @@ def run(args) -> list[Path]:
         policy = original_make_policy(*a, **k)
         state["loaded_model"] = describe_model(policy)
         apply_precision(policy, precision)
+        if args.compile:
+            apply_compile(policy, args.compile)
         state["model"] = describe_model(policy)
         state["policy"] = policy
         inner = policy._get_action_chunk
@@ -154,6 +157,7 @@ def run(args) -> list[Path]:
         "batch_size": 1,
         "max_episode_steps": args.max_episode_steps,
         "policy_overrides": args.policy_overrides,
+        "compile_mode": args.compile,
         "mujoco_gl": os.environ.get("MUJOCO_GL"),
         "lerobot_argv": argv[1:],
     }
@@ -191,6 +195,8 @@ def run(args) -> list[Path]:
                 "model": state["model"],
             }
         )
+        if args.compile:
+            b.metrics["compile"] = compile_stats()
         b.metrics["per_task"] = [
             {
                 "suite": t["task_group"],
@@ -231,6 +237,7 @@ def microbenchmark(args, state: dict, precision) -> Path:
         "n_action_steps": cfg.n_action_steps,
         "denoise_steps": cfg.num_steps,
         "policy_overrides": args.policy_overrides,
+        "compile_mode": args.compile,
     }
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
@@ -255,6 +262,8 @@ def microbenchmark(args, state: dict, precision) -> Path:
                 "model": state["model"],
             }
         )
+        if args.compile:
+            b.metrics["compile"] = compile_stats()
     return b.output_path
 
 
@@ -280,7 +289,13 @@ def main(argv=None) -> int:
         metavar="KEY=VALUE",
         help="override a policy config field, e.g. num_steps=5 or n_action_steps=10 (repeatable)",
     )
-    parser.add_argument("--tag", default=None, help="record-name suffix (default: built from the overrides)")
+    parser.add_argument(
+        "--compile",
+        choices=COMPILE_MODES,
+        default=None,
+        help="torch.compile the policy's inference path with this mode, after the precision conversion (D-029)",
+    )
+    parser.add_argument("--tag", default=None, help="record-name suffix (default: built from the overrides and --compile)")
     args = parser.parse_args(argv)
 
     args.policy_overrides = {}
@@ -289,7 +304,13 @@ def main(argv=None) -> int:
         if not sep or not key:
             parser.error(f"--policy-override expects KEY=VALUE, got {item!r}")
         args.policy_overrides[key.removeprefix("policy.")] = value
-    tag = args.tag if args.tag is not None else "_".join(f"{k}{v}" for k, v in args.policy_overrides.items())
+    if args.tag is not None:
+        tag = args.tag
+    else:
+        parts = [f"{k}{v}" for k, v in args.policy_overrides.items()]
+        if args.compile:
+            parts.append("compile_" + args.compile.replace("-", "_"))
+        tag = "_".join(parts)
     args.variant = f"{args.precision}_{tag}" if tag else args.precision
 
     if args.latency_only:
