@@ -153,7 +153,7 @@ Status values:
 ## D-010: ROS 2 Jazzy through RoboStack on both machines
 
 - **Date:** 2026-11-17
-- **Status:** Proposed. To be confirmed at the start of Phase 2, when the MPPI node first needs ROS 2.
+- **Status:** Proposed. To be confirmed at the start of Phase 2, when the MPPI node first needs ROS 2. Holds on macOS (2026-11-30); Linux is still to be installed.
 - **Context:**
   - ROS 2 is not installed.
   - Native ROS 2 Humble on Ubuntu 22.04 is tied to Python 3.10, which conflicts with D-007.
@@ -163,6 +163,7 @@ Status values:
   - Native Humble with a separate ML process bridged over Zenoh. Two Python worlds to maintain.
   - Docker with Ubuntu 24.04 and Jazzy. Awkward on the Mac.
 - **Consequences:** One environment definition per machine. If RoboStack packages are missing, the fallback is a ROS-free transport (Zenoh) for P5, with ROS 2 used only on Linux.
+  - **Mac result 2026-11-30:** `ros-jazzy-ros-base` 0.11.0 from the `robostack-jazzy` channel installs into the existing `sixgig` environment (Python 3.12, 221 MB). `ros2 topic list` works, and a `std_msgs/String` published by `ros2 topic pub` reaches `ros2 topic echo` in another process over the default `rmw_fastrtps_cpp`. Importing `rclpy` next to torch, MLX, MuJoCo and lerobot works, once numpy and BLAS are pinned as in D-032. `ros-jazzy-rmw-zenoh-cpp` 0.2.13 is published for both osx-arm64 and linux-64, so ROS 2 over Zenoh (Phase 3) has packages on both machines. It is not installed yet.
 
 ## D-011: Split work across the two machines by strength
 

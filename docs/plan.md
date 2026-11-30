@@ -47,8 +47,8 @@ P3 (GPU-parallel RL) and P6 (Gaussian splatting SLAM) are out of scope (D-002).
 - **Done 2026-11-18:** created the `sixgig` conda environment from [`env/linux-64.yml`](../env/linux-64.yml) with Python 3.12 (D-007), torch 2.14.1+cu126 (D-006), the conda-forge CUDA 12.6 toolkit (D-008) and TensorRT 11.4 (D-009).
 - **Done 2026-11-18:** built the benchmark harness in [`bench/`](../bench/) (D-016). All four smoke workloads pass and their records are in [`results/phase0/`](../results/phase0/).
 - **Remaining:** LIBERO (D-003). Done 2026-11-18 at the start of Phase 1 (D-019, D-021, D-024).
-- **Remaining:** ROS 2 Jazzy from RoboStack (D-010), which moves to the start of Phase 2 where the MPPI node first needs it.
-- **Remaining:** the Mac environment (conda, MLX, mlx-vlm, MuJoCo, RoboStack), which has to be run on the Mac. Drafted 2026-11-18 as [`env/osx-arm64.yml`](../env/osx-arm64.yml), without RoboStack; the schedule is the Mac plan in [progress.md](./progress.md).
+- **Remaining:** ROS 2 Jazzy from RoboStack (D-010), which moves to the start of Phase 2 where the MPPI node first needs it. Installed on the Mac 2026-11-30 (D-032); still to do on the RTX laptop.
+- **Remaining:** the Mac environment (conda, MLX, mlx-vlm, MuJoCo, RoboStack), which has to be run on the Mac. Created 2026-11-19 from [`env/osx-arm64.yml`](../env/osx-arm64.yml); RoboStack added 2026-11-30. The schedule is the Mac plan in [progress.md](./progress.md).
 
 **Exit criteria (met 2026-11-18):** a trivial CUDA kernel, a torch matmul, a TensorRT engine and a MuJoCo episode each run and produce a harness JSON file.
 

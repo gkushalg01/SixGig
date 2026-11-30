@@ -85,7 +85,10 @@ The `sixgig` environment has been created and verified on Apple silicon. See [pr
 | `xcode-select --install` | Installs Apple's command-line build tools (compilers, git). Once per Mac. |
 | `curl -LO https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-MacOSX-arm64.sh && bash Miniforge3-MacOSX-arm64.sh` | Installs Miniforge, a conda distribution that defaults to conda-forge. |
 | `git clone ats@<laptop-ip>:workspace/SixGig ~/workspace/SixGig` | Clones the repository from the RTX laptop over SSH (the laptop runs an SSH server; its LAN address was 192.168.0.103 on 2026-11-18, check with `hostname -I`). There is no GitHub remote yet. Later updates: `git pull`. |
-| `conda env create -f env/osx-arm64.yml` | Creates the Mac `sixgig` environment: torch (MPS backend), MuJoCo 3.8.1, lerobot 0.7.0, MLX, mlx-vlm. |
+| `conda env create -f env/osx-arm64.yml` | Creates the Mac `sixgig` environment: torch (MPS backend), MuJoCo 3.8.1, lerobot 0.7.0, MLX, mlx-vlm and ROS 2 Jazzy `ros-base` from RoboStack (D-010). |
+| `conda install -n sixgig -c conda-forge -c robostack-jazzy ros-jazzy-ros-base "numpy=2.2.6" "libblas=*=*accelerate"` | Adds ROS 2 to an existing Mac environment created before 2026-11-30. The numpy and BLAS pins keep lerobot's numpy and avoid a second `libomp` next to torch's (D-032). |
+| `ros2 topic list` | Checks the ROS 2 install. Should list `/parameter_events` and `/rosout`. |
+| `ros2 topic echo --once /sixgig_check std_msgs/msg/String` and, in a second shell, `ros2 topic pub --times 5 /sixgig_check std_msgs/msg/String "{data: hello}"` | Checks that a message crosses between two processes. The echo prints `data: hello` and exits. Stop the background daemon afterwards with `ros2 daemon stop`. |
 | `conda env update -f env/osx-arm64.yml --prune` | Updates the existing Mac environment from the checked-in spec, including the explicit `hf-libero` dependency. |
 | `python scripts/setup_libero.py` | LIBERO config, same as on Linux. |
 | `python -m vla.libero_eval --device mps --precision native` | Runs the full Mac baseline (400 episodes). This is a long run; commit source changes first so benchmark records are clean. |

@@ -2,16 +2,22 @@
 # Created and validated on Apple silicon 2026-11-19.
 # Create:  conda env create -f env/osx-arm64.yml
 # Update:  conda env update -f env/osx-arm64.yml --prune
-# Decisions: D-007 (Python), D-011 (machine split), D-019 (MuJoCo), D-021 (lerobot).
-# ROS 2 Jazzy from RoboStack (D-010) is added when Phase 2/3 needs it.
+# Decisions: D-007 (Python), D-010 (ROS 2), D-011 (machine split), D-019 (MuJoCo), D-021 (lerobot), D-032 (numpy and BLAS).
 name: sixgig
 channels:
   - conda-forge
+  - robostack-jazzy
   - nodefaults
 dependencies:
   - python=3.12
   - pip
   - ninja
+  # ROS 2 Jazzy from RoboStack (D-010), installed 2026-11-30.
+  - ros-jazzy-ros-base
+  # RoboStack pulls conda numpy. Pin it to lerobot's version and use Accelerate BLAS,
+  # so it loads no second libomp next to torch's (D-032).
+  - numpy=2.2.6
+  - libblas=*=*accelerate
   - pip:
       # Same torch as the RTX laptop (D-006); the macOS wheel uses the MPS backend instead of CUDA.
       - torch==2.14.1
