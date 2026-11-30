@@ -1,4 +1,4 @@
-# SixGig environment for the RTX 4050 laptop (Ubuntu 22.04, driver 570 / CUDA 12.8).
+# SixGig environment for the RTX 4050 laptop (Ubuntu 22.04, driver 580 / CUDA 13.0 since D-034; the CUDA 12.6 stack below predates it).
 # Create:  conda env create -f env/linux-64.yml
 # Update:  conda env update -f env/linux-64.yml --prune
 # Decisions: D-006 (torch), D-007 (Python), D-008 (CUDA toolkit), D-009 (TensorRT).

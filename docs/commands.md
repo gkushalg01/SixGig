@@ -33,7 +33,10 @@ Related documents: [plan.md](./plan.md) · [progress.md](./progress.md) · [deci
 | `python -m bench.smoke --quick --suite tmp/smoke` | Short runs of the four Phase 0 workloads (CUDA kernel, torch GEMM, TensorRT, MuJoCo) into a scratch suite. Use after driver, kernel or environment changes. |
 | `python -m bench.smoke` | Full Phase 0 smoke suite into `results/phase0/`. `--only cuda,trt` runs a subset. |
 | `nvidia-smi --query-gpu=name,memory.used,temperature.gpu,power.draw,clocks.sm --format=csv -l 1` | Prints GPU state every second. Useful in a second terminal during long runs. A 590 W power reading is a known glitch (D-016). |
-| `lsmod \| grep -E "nvidia\|i915\|xe"` | Shows which graphics drivers loaded. After a kernel update, `i915` and `nvidia` should be present and `xe` absent (D-015). |
+| `lsmod \| grep -E "nvidia\|i915\|xe"` | Shows which graphics drivers loaded. `i915` and `nvidia` should be present; `xe` may load but binds no device (D-034). |
+| `for c in /sys/class/drm/card?; do echo $c $(basename $(readlink $c/device/driver)); done` | Shows which driver owns each card: `i915` for the iGPU (`card1`) and `nvidia` for the RTX 4050 (`card2`). |
+| `cat /proc/cmdline` | The kernel command line. Should contain `nvidia-drm.modeset=0` (D-034). |
+| `journalctl -b -k \| grep -E "Initialized nvidia-drm\|blocked for more"` | After a reboot: `Initialized nvidia-drm` should appear and no "blocked for more than" lines (the 570 boot deadlock, D-034). |
 
 ## Phase 1: VLA evaluation (`vla/libero_eval.py`)
 

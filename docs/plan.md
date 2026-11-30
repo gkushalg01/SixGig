@@ -12,7 +12,7 @@ Build a simulation-only robot manipulation stack that shows HPC and GPU skill in
 
 | Machine | Role | Key facts |
 |---------|------|-----------|
-| RTX laptop | System 1: inference and control | i7-12650H, RTX 4050 6 GB (sm_89), 23 GB RAM, Ubuntu 22.04, driver 570 (CUDA 12.8), boot fix in D-015 |
+| RTX laptop | System 1: inference and control | i7-12650H, RTX 4050 6 GB (sm_89), 23 GB RAM, Ubuntu 22.04, kernel 6.8.0-149, driver 580 (CUDA 13.0) with `nvidia-drm.modeset=0` (D-034) |
 | MacBook M4 Pro | System 2 and simulator | 24 GB unified memory, MLX, no CUDA |
 
 ## Architecture
@@ -43,7 +43,7 @@ P3 (GPU-parallel RL) and P6 (Gaussian splatting SLAM) are out of scope (D-002).
 
 ### Phase 0: environment and benchmark harness
 
-- **Driver fix (done 2026-11-18):** the NVIDIA driver loads and `nvidia-smi` shows the RTX 4050 (D-014, D-015).
+- **Driver fix (done 2026-11-18):** the NVIDIA driver loads and `nvidia-smi` shows the RTX 4050 (D-014, D-015). Boot freezes that followed were fixed on 2026-11-27 by moving to driver 580 with `nvidia-drm.modeset=0` (D-034).
 - **Done 2026-11-18:** created the `sixgig` conda environment from [`env/linux-64.yml`](../env/linux-64.yml) with Python 3.12 (D-007), torch 2.14.1+cu126 (D-006), the conda-forge CUDA 12.6 toolkit (D-008) and TensorRT 11.4 (D-009).
 - **Done 2026-11-18:** built the benchmark harness in [`bench/`](../bench/) (D-016). All four smoke workloads pass and their records are in [`results/phase0/`](../results/phase0/).
 - **Remaining:** LIBERO (D-003). Done 2026-11-18 at the start of Phase 1 (D-019, D-021, D-024).
@@ -125,9 +125,9 @@ SixGig/
 
 | Risk | Mitigation |
 |------|------------|
-| The NVIDIA driver stops loading, or the display freezes again, after a kernel or driver update | Re-check `nvidia-smi` and which driver owns each card after every update. Keep the D-015 kernel parameters. |
+| The NVIDIA driver stops loading, or boot hangs again, after a kernel or driver update | Re-check `nvidia-smi`, which driver owns each card, and the boot log for "blocked for more than" after every update. Keep `nvidia-drm.modeset=0`; `NVreg_DynamicPowerManagement=0x00` is the next thing to try (D-034). |
 | VLM backbone export to TensorRT fails | Use `torch.compile` plus quantization for the backbone and TensorRT for the rest. |
-| TensorRT 11 wheel incompatible with driver 570 | Resolved 2026-11-18: TensorRT 11.4 (cu12) builds and runs on driver 570 (D-009). |
+| TensorRT 11 wheel incompatible with driver 570 | Resolved 2026-11-18: TensorRT 11.4 (cu12) builds and runs on driver 570 (D-009), and on driver 580 since 2026-11-27 (D-034). |
 | RoboStack Jazzy is missing packages | Use Zenoh transport without ROS 2 for P5 (D-010). |
 | Thermal noise in benchmarks | Follow the D-012 recording rules; run plugged in in performance mode. |
 | Disk space: 56 GB free after the 15 GB `sixgig` environment; VLA weights, datasets and engines will grow | Store model weights and datasets in one cache directory and prune engines and checkpoints. |

@@ -109,13 +109,14 @@ Terms for everything this project implements or depends on. Each entry says what
 
 ## Environment
 
-- **Secure Boot / MOK (Machine Owner Key):** UEFI module signing. With Secure Boot on, the NVIDIA module loads only if its signing key is enrolled. The key is enrolled, but Secure Boot is currently off. See D-005 and D-014.
-- **DKMS:** rebuilds the NVIDIA kernel module, and re-signs it, when the kernel updates.
+- **Secure Boot / MOK (Machine Owner Key):** UEFI module signing. With Secure Boot on, the NVIDIA module loads only if its signing key is enrolled. The key is enrolled, but Secure Boot is currently off. Since D-034 the NVIDIA modules are signed by Canonical, so they no longer need the local key. See D-005, D-014 and D-034.
+- **DKMS:** rebuilds the NVIDIA kernel module, and re-signs it, when the kernel updates. Used for driver 570; driver 580 uses Ubuntu's prebuilt `linux-modules-nvidia-580` packages instead (D-034).
+- **`nvidia-drm.modeset`:** whether the NVIDIA DRM driver does kernel modesetting at boot. Set to 0 on this laptop, because the modesetting start-up of driver 570 deadlocked during boot; the GPU then initialises on first use. See D-034.
 - **conda environment `sixgig`:** the isolated Python 3.12 environment for the project, defined in [`env/linux-64.yml`](../env/linux-64.yml). See D-007.
 - **conda-forge compilers:** GCC 13 installed inside the environment. Activation points nvcc at it through `NVCC_PREPEND_FLAGS=-ccbin=...`, so the system GCC 11 is not used. See D-008.
 - **`conda run -n sixgig`:** runs a command inside the environment without activating a shell. Used by scripts and automation.
 - **BLAS / Accelerate / OpenBLAS:** BLAS is the standard linear-algebra library interface that numpy calls. Accelerate is Apple's implementation and OpenBLAS is an open-source one. The Mac environment selects Accelerate with `libblas=*=*accelerate`. See D-033.
 - **OpenMP runtime (`libomp`):** the thread-pool library behind OpenMP-parallel code. Loading two copies in one process (torch's and conda's) aborts with "OMP: Error #15". See D-033.
-- **`i915` / `xe`:** the two Intel graphics kernel drivers. `i915` is the mature one and drives the laptop's Alder Lake iGPU (PCI ID 46a3). `xe` is the newer one and is blacklisted because it froze this machine. See D-015.
-- **Kernel command-line parameters:** boot options set in `GRUB_CMDLINE_LINUX_DEFAULT`, here `i915.force_probe=46a3 modprobe.blacklist=xe`. See D-015.
+- **`i915` / `xe`:** the two Intel graphics kernel drivers. `i915` is the mature one and drives the laptop's Alder Lake iGPU (PCI ID 46a3). `xe` is the newer one; it loads but binds no device. It was blacklisted from 2026-11-18 to 27 on a wrong diagnosis of the boot freezes (D-015, superseded by D-034).
+- **Kernel command-line parameters:** boot options set in `GRUB_CMDLINE_LINUX_DEFAULT`, here `quiet splash nvidia-drm.modeset=0`. See D-034.
 - **PRIME on-demand:** the hybrid-graphics mode in which the Intel iGPU drives the display and the NVIDIA GPU runs only the work sent to it, such as CUDA.

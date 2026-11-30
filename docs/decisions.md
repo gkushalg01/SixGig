@@ -14,7 +14,7 @@ Status values:
 | [D-002](#d-002-flagship-scope) | Flagship scope: dual-machine stack from P1 and P2, P4 as stretch | Accepted |
 | [D-003](#d-003-mujoco-based-simulation-not-isaac) | MuJoCo-based simulation, not Isaac Sim or Isaac Lab | Accepted |
 | [D-004](#d-004-small-vla-models) | Small VLA models (about 0.5B to 3B parameters) | Accepted |
-| [D-005](#d-005-keep-nvidia-driver-570-and-enroll-the-secure-boot-key) | Keep NVIDIA driver 570 and enroll the Secure Boot key | Partly superseded by D-014 |
+| [D-005](#d-005-keep-nvidia-driver-570-and-enroll-the-secure-boot-key) | Keep NVIDIA driver 570 and enroll the Secure Boot key | Superseded by D-014 and D-034 |
 | [D-006](#d-006-pytorch-2141-with-cuda-126) | PyTorch 2.14.1 with CUDA 12.6 | Accepted |
 | [D-007](#d-007-python-312-in-a-conda-environment) | Python 3.12 in a conda environment | Accepted |
 | [D-008](#d-008-cuda-126-toolkit-inside-the-conda-environment) | CUDA 12.6 toolkit inside the conda environment | Accepted |
@@ -24,7 +24,7 @@ Status values:
 | [D-012](#d-012-benchmark-discipline) | Benchmark discipline | Accepted |
 | [D-013](#d-013-living-project-documents) | Living project documents in `docs/` | Accepted |
 | [D-014](#d-014-run-with-secure-boot-disabled) | Run with Secure Boot disabled | Accepted |
-| [D-015](#d-015-force-i915-for-the-intel-igpu-and-blacklist-xe) | Force `i915` for the Intel iGPU and blacklist `xe` | Accepted |
+| [D-015](#d-015-force-i915-for-the-intel-igpu-and-blacklist-xe) | Force `i915` for the Intel iGPU and blacklist `xe` | Superseded by D-034 |
 | [D-016](#d-016-benchmark-harness-design) | Benchmark harness design | Accepted |
 | [D-017](#d-017-strongly-typed-tensorrt-networks) | Strongly typed TensorRT networks | Accepted |
 | [D-018](#d-018-no-copilot-co-author-trailer-in-commits) | No Copilot co-author trailer in commits | Accepted |
@@ -43,6 +43,7 @@ Status values:
 | [D-031](#d-031-main-as-the-common-branch-rtx-and-mlx-as-machine-branches) | `main` as the common branch, `rtx` and `mlx` as machine branches | Accepted |
 | [D-032](#d-032-w8a8-int8-quantization-as-a-measured-point-not-the-working-configuration) | W8A8 INT8 quantization as a measured point, not the working configuration | Accepted |
 | [D-033](#d-033-conda-numpy-226-with-accelerate-blas-in-the-mac-environment) | Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment | Accepted |
+| [D-034](#d-034-nvidia-driver-580-from-ubuntus-repository-with-nvidia-drmmodeset0) | NVIDIA driver 580 from Ubuntu's repository, with `nvidia-drm.modeset=0` | Accepted |
 
 ---
 
@@ -90,7 +91,7 @@ Status values:
 ## D-005: Keep NVIDIA driver 570 and enroll the Secure Boot key
 
 - **Date:** 2026-11-17
-- **Status:** Partly superseded by D-014. Keeping driver 570 still stands. The key was enrolled, but the machine now runs with Secure Boot disabled.
+- **Status:** Superseded. The Secure Boot part by D-014: the key was enrolled, but the machine runs with Secure Boot disabled. The driver part by D-034: driver 570 was replaced with 580 on 2026-11-27.
 - **Context:** Driver 570.124.04 is installed and was built by DKMS for kernel 6.8.0-57. Secure Boot is enabled. The module is signed with a local key (`/var/lib/shim-signed/mok/MOK.der`) that is not enrolled, so the kernel rejects it ("Key was rejected by service") and `nvidia-smi` fails.
 - **Decision:** Keep driver 570 and enroll the existing key. The user does this because it needs sudo and a reboot:
   1. Run `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der` and set a one-time password.
@@ -112,6 +113,7 @@ Status values:
   - lerobot 0.7.0 requires torch between 2.7 and 2.16.
 - **Decision:** Install torch 2.14.1+cu126 with the matching torchvision.
 - **Alternatives considered:** torch 2.15 with CUDA 13. Requires a driver upgrade; rejected in D-005.
+- **2026-11-30:** driver 580 (D-034) supports CUDA 13.0, so the driver no longer rules out CUDA 13 builds. torch 2.14.1+cu126 still runs on it and is kept until the user decides otherwise.
 - **Consequences:** The stack is one minor version behind the newest PyTorch, which does not matter for this project.
 
 ## D-007: Python 3.12 in a conda environment
@@ -151,6 +153,7 @@ Status values:
 - **Decision:** Use `tensorrt-cu12` 11.4 from pip. Phase 0 checks that it runs on driver 570 and with the CUDA 12.6 runtime. If not, fall back to the newest TensorRT 10.x release built for CUDA 12.
 - **Alternatives considered:** Installing TensorRT from the system tarball or apt. Needs sudo and is harder to reproduce.
 - **Consequences:** The wheel does not include the `trtexec` command-line tool, so engines are built from Python or C++.
+  - **2026-11-30:** `tensorrt-cu12` 11.4 still builds and runs on driver 580 (D-034); the quick smoke suite passes. The driver now also supports `tensorrt-cu13`. `torch-tensorrt` 2.14.0 would install `tensorrt_cu13` 11.1.0.106 next to the cu12 wheels, so it is not installed.
 
 ## D-010: ROS 2 Jazzy through RoboStack on both machines
 
@@ -224,11 +227,12 @@ Status values:
 - **Consequences:**
   - No effect on the project's software stack; D-006 to D-009 are unchanged.
   - Re-enabling Secure Boot later is an optional hardening step. If it is done, `nvidia-smi` must be re-checked afterwards.
+  - **2026-11-30:** since D-034 the NVIDIA modules are prebuilt and signed by Canonical, so re-enabling Secure Boot no longer depends on the local key. D-034 also found that the boot freezes began when this change let the NVIDIA module load at boot for the first time.
 
 ## D-015: Force `i915` for the Intel iGPU and blacklist `xe`
 
 - **Date:** 2026-11-18
-- **Status:** Accepted
+- **Status:** Superseded by D-034. The diagnosis was wrong: `i915` and `xe` were victims of an NVIDIA driver deadlock, not its cause, and the boots that succeeded with these parameters were luck. The parameters were removed on 2026-11-27.
 - **Context:**
   - The laptop is a hybrid system: an Intel Alder Lake-P UHD iGPU (PCI ID `8086:46a3`) drives the internal panel, and the RTX 4050 runs in PRIME on-demand mode.
   - Kernel 6.8.0-57 includes two Intel graphics drivers: `i915` and the newer `xe`.
@@ -575,3 +579,29 @@ Status values:
   - After the change, `pip check` is clean, the harness tests and `vla.mlx_parity --seed 0` pass, and an MLX latency-only run matches the full run before the install (113.4 against 113.5 ms in-loop p50).
   - The RTX laptop has not installed RoboStack yet. A dry run there should check whether it also replaces pip numpy or adds a second OpenMP runtime.
   - First recorded as D-032 on the `mlx` branch; renumbered on merge because the RTX's W8A8 decision took D-032 first (D-031).
+
+## D-034: NVIDIA driver 580 from Ubuntu's repository, with `nvidia-drm.modeset=0`
+
+- **Date:** 2026-11-27 (recorded 2026-11-30)
+- **Status:** Accepted. Supersedes the driver part of D-005, and D-015.
+- **Context:**
+  - Until 2026-11-17, Secure Boot rejected the DKMS-built NVIDIA module, so it never loaded at boot on this install. Enrolling the key (D-005) and then disabling Secure Boot (D-014), before any benchmark ran, let driver 570.124.04 load at boot for the first time. Severe boot freezes started then.
+  - The journal (141 boots since April 2025) shows that on the failed boots `nv_drm_load` blocked forever on an internal NVIDIA lock (`rm_init_adapter` → `os_acquire_rwlock_write`) while holding the DRM lock. `i915` registration, `gpu-manager` and the login screen then waited behind it, and the screen never left the splash. The system was still running: those boots ended with a power-key shutdown.
+  - About 26 of 32 boots with Secure Boot disabled hung, on both kernels 6.8.0-57 and 6.8.0-149. The D-015 parameters did not change this; the boots that worked with them were luck.
+  - Build 570.124.04 came from the graphics-drivers PPA and is no longer offered; Ubuntu moved 570 users to 580.
+- **Decision:** On 2026-11-27, at the user's request:
+  - Replace 570.124.04 (PPA, built by DKMS, self-signed) with `nvidia-driver-580` 580.178.04 and `linux-modules-nvidia-580-generic-hwe-22.04` from Ubuntu's repository: prebuilt modules signed by Canonical, updated with each kernel. The PPA is disabled (commented out).
+  - Set `GRUB_CMDLINE_LINUX_DEFAULT="quiet splash nvidia-drm.modeset=0"` and remove `i915.force_probe=46a3 modprobe.blacklist=xe`. With modesetting off, `nvidia-drm` skips the early-boot GPU initialisation that deadlocked; the GPU initialises on first use. The GRUB setting overrides the driver's `options nvidia_drm modeset=1` in `/etc/modprobe.d/`.
+  - Backups are in `/root/nvidia-fix-backup-20261127-020206/`.
+- **Alternatives considered:**
+  - `prime-select intel`. Stable, as the machine ran before 2026-11-17, but no CUDA.
+  - Blacklisting the NVIDIA modules on the kernel command line so `gpu-manager` loads them later. Worked on one boot; unproven.
+  - `NVreg_DynamicPowerManagement=0x00` (GPU power saving off). Kept in reserve in case hangs return; it costs battery life.
+- **Consequences:**
+  - Both boots since the change were clean; the current one (from 2026-11-27 10:48) logs `Initialized nvidia-drm` and no "blocked for more than" messages. The old failure was random, so a few more reboots are needed before calling it fixed.
+  - `i915` drives the iGPU (`card1`) and `nvidia` the RTX 4050 (`card2`). `xe` is loaded again but binds no device. Xorg holds about 4 MiB of VRAM, as before. Prime mode is still on-demand.
+  - No Wayland session on NVIDIA (the desktop uses X11), and the one external output wired to the NVIDIA GPU (likely USB-C DisplayPort) may tear.
+  - The driver supports CUDA 13.0. The project stack is unchanged and verified on 580 (2026-11-30): torch 2.14.1+cu126, the conda CUDA 12.6 toolkit and `tensorrt-cu12` 11.4. The harness tests and the quick smoke suite pass.
+  - The CUDA 12.8 ceiling behind D-006 and D-009 is gone: torch 2.15 with CUDA 13, `tensorrt-cu13` and `torch-tensorrt` (whose 2.14.0 release pulls `tensorrt_cu13`) became possible. None is adopted yet.
+  - **Records:** every RTX record up to 2026-11-19 ran on 570.124.04 with kernel 6.8.0-57; every one from 2026-11-27 02:22 on ran on 580.178.04 with kernel 6.8.0-149. Each record stores both in `environment`. Phase 1 comparisons that span the change: the step sweep and the 50-action point (D-025) on 570, and the action-count, `torch.compile` and W8A8 runs (D-028, D-029, D-032) on 580.
+  - **No driver effect is visible beyond thermal spread.** Microbenchmark p50 with 3 steps (eager): 66.7 ms on 570 (2026-11-19, 75 °C mean), 70.1 ms on 580 with the same per-chunk work (2026-11-27, 76 °C) and 63.8 ms on 580 in a latency-only check (2026-11-30, 58 °C). The recorded runs measure the microbenchmark after 35 minutes of evaluation, so GPU temperature moves p50 by about 10% on one driver. Latency comparisons across the change hold within about 5%, and success comparisons are unaffected.
