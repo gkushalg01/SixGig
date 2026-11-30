@@ -30,6 +30,12 @@ Terms for everything this project implements or depends on. Each entry says what
 ## Inference optimization
 
 - **Quantization:** storing weights or activations in fewer bits to save memory and time. This project uses INT8, and 4-bit as NF4 or AWQ. Phase 1.
+- **Dynamic vs static activation scales:** dynamic quantization computes an activation's scale at run time, for example per token (W8A8, D-032). Static quantization fixes one scale per tensor ahead of time, from calibration. TensorRT INT8 uses static scales (D-035).
+- **Calibration:** running representative inputs through the model to record activation ranges for static quantization. Here: 638 images from LIBERO rollouts with seed 0, separate from the evaluation seeds (D-035).
+- **SmoothQuant:** dividing each linear's input channels by s = amax_x^α / amax_w^(1−α), and multiplying the matching weight rows by s. The product is unchanged, but activation outlier channels shrink, so a per-tensor INT8 scale fits them. α = 0.9 for the vision tower (D-035).
+- **Explicit quantization (Q/DQ):** marking where tensors are quantized with `QuantizeLinear` / `DequantizeLinear` pairs in the ONNX graph, with their scales. TensorRT then fuses each pair into the neighbouring layer and runs it on INT8 kernels. Used with strongly typed networks (D-017, D-035).
+- **FP8 (E4M3):** an 8-bit float with 4 exponent and 3 mantissa bits, supported by Ada tensor cores. Wider range than INT8, but less precision; on the vision tower it stayed near 6% error whatever the scaling (D-035).
+- **Custom op (`torch.library.custom_op`):** a function `torch.compile` treats as one opaque operator, with a "fake" version that only returns output shapes. The TensorRT vision engine runs as one, so the compiled graph has no break and its CUDA graph captures the TensorRT launch (D-035).
 - **FP16 / BF16:** 16-bit floating-point formats, the usual baseline for GPU inference.
 - **ONNX:** a portable model format, used as the export path into TensorRT.
 - **TensorRT:** NVIDIA's inference compiler. It turns a model into an optimized engine with fused kernels and tuned precision. Phase 1 and P4. See D-009.

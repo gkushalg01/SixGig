@@ -57,14 +57,14 @@ P3 (GPU-parallel RL) and P6 (Gaussian splatting SLAM) are out of scope (D-002).
 Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with the `lerobot-eval` wrapper in [`vla/libero_eval.py`](../vla/libero_eval.py) (D-023).
 
 1. **Baseline (done 2026-11-18):** run the checkpoint as stored (`native`: BF16 backbone with FP32 projections) and the `fp32`, `tf32` and `fp16` modes (D-022). Record LIBERO success rate over the four suites, in-loop and microbenchmark latency percentiles, and peak VRAM. Result: `native` scores 63.5% at 142.6 ms per chunk (p50, in-loop) and 923 MiB. Other precisions do not change success but are slower. Records are in [`results/phase1/`](../results/phase1/).
-2. **Optimize step by step** (started 2026-11-18), with each step a separate result file. Policy config changes go through `--policy-override` (D-023). Done so far: the denoising-step sweep (10, 5, 3 and 2 steps) showed no significant change in success (62.0 to 64.5%). 3 steps, at 70.4 ms in-loop p50 (2.03×), is the working default that later steps build on (D-025). Executing 25 instead of 50 actions per chunk then raised success to 76.8% at the same per-chunk latency (10 actions: 80.8%, not significantly better). The working configuration is 3 steps with 25 actions (D-028). `torch.compile` in `reduce-overhead` mode then cut the chunk to 43.1 ms in-loop p50 (1.69×) with no change in success (76.0%, D-029). INT8 weights and activations (W8A8) in the vision tower and VLM then reached 30.7 ms (1.40×) at 74.0%, not a significant change (p = 0.31), but the user kept compiled BF16 as the working configuration and W8A8 as a Pareto point (D-032). Success is compared with a paired test (D-026).
+2. **Optimize step by step** (started 2026-11-18), with each step a separate result file. Policy config changes go through `--policy-override` (D-023). Done so far: the denoising-step sweep (10, 5, 3 and 2 steps) showed no significant change in success (62.0 to 64.5%). 3 steps, at 70.4 ms in-loop p50 (2.03×), is the working default that later steps build on (D-025). Executing 25 instead of 50 actions per chunk then raised success to 76.8% at the same per-chunk latency (10 actions: 80.8%, not significantly better). The working configuration is 3 steps with 25 actions (D-028). `torch.compile` in `reduce-overhead` mode then cut the chunk to 43.1 ms in-loop p50 (1.69×) with no change in success (76.0%, D-029). INT8 weights and activations (W8A8) in the vision tower and VLM then reached 30.7 ms (1.40×) at 74.0%, not a significant change (p = 0.31), but the user kept compiled BF16 as the working configuration and W8A8 as a Pareto point (D-032). A TensorRT INT8 engine for the vision tower (SmoothQuant, static scales calibrated on LIBERO images) then reached 27.8 ms (1.55×) at 77.5% (p = 0.43), and 32.0 ms at 75.75% with the MLP `fc2` kept in BF16. The user again kept compiled BF16; both are Pareto points (D-035). Success is compared with a paired test (D-026).
 
    Mandatory steps:
    - `torch.compile` of the whole inference path (done: `reduce-overhead`, D-029);
    - fewer denoising steps (done: 3 steps, D-025);
    - fewer executed actions per chunk (done: 25 of 50, D-028);
    - INT8 quantization (done: W8A8, measured but not adopted, D-032);
-   - TensorRT export of the vision encoder and action head (fallback: `torch.compile` plus quantization for the language backbone);
+   - TensorRT export (done for the vision tower and connector in INT8, measured but not adopted, D-035). BF16 TensorRT gains only about 4%, because the tower is already at the BF16 roofline. FP8 was ruled out on accuracy. The action head was not exported: it is about 8 ms of the chunk, and INT8 is slower at its 50 tokens;
    - prefix caching.
 
    Optional steps, skipped unless prompted otherwise:
@@ -126,7 +126,7 @@ SixGig/
 | Risk | Mitigation |
 |------|------------|
 | The NVIDIA driver stops loading, or boot hangs again, after a kernel or driver update | Re-check `nvidia-smi`, which driver owns each card, and the boot log for "blocked for more than" after every update. Keep `nvidia-drm.modeset=0`; `NVreg_DynamicPowerManagement=0x00` is the next thing to try (D-034). |
-| VLM backbone export to TensorRT fails | Use `torch.compile` plus quantization for the backbone and TensorRT for the rest. |
+| VLM backbone export to TensorRT fails | Use `torch.compile` plus quantization for the backbone and TensorRT for the rest. As of 2026-11-30 only the vision tower is exported (D-035). |
 | TensorRT 11 wheel incompatible with driver 570 | Resolved 2026-11-18: TensorRT 11.4 (cu12) builds and runs on driver 570 (D-009), and on driver 580 since 2026-11-27 (D-034). |
 | RoboStack Jazzy is missing packages | Use Zenoh transport without ROS 2 for P5 (D-010). |
 | Thermal noise in benchmarks | Follow the D-012 recording rules; run plugged in in performance mode. |

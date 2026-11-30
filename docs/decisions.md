@@ -44,6 +44,7 @@ Status values:
 | [D-032](#d-032-w8a8-int8-quantization-as-a-measured-point-not-the-working-configuration) | W8A8 INT8 quantization as a measured point, not the working configuration | Accepted |
 | [D-033](#d-033-conda-numpy-226-with-accelerate-blas-in-the-mac-environment) | Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment | Accepted |
 | [D-034](#d-034-nvidia-driver-580-from-ubuntus-repository-with-nvidia-drmmodeset0) | NVIDIA driver 580 from Ubuntu's repository, with `nvidia-drm.modeset=0` | Accepted |
+| [D-035](#d-035-tensorrt-int8-vision-tower-with-smoothquant-as-measured-points-not-the-working-configuration) | TensorRT INT8 vision tower with SmoothQuant, as measured points, not the working configuration | Accepted |
 
 ---
 
@@ -564,7 +565,7 @@ Status values:
 - **Consequences:**
   - Against an FP32 reference on a real LIBERO observation, W8A8's relative error is 4.4 to 6.4× BF16-native's at every stage (image features 3.6%, prefix K/V 2.9 to 6.3%, actions 3.9%); the largest executed-action difference is 0.072 against 0.018 for BF16, with actions up to 2.55. Quantizing one group of linears at a time, vision `fc2` (3.6× native action error), VLM `down_proj` (3.5×) and VLM q/k/v (3.1×) contribute most; VLM `o_proj` (1.3×) and the connector (1.3×) least.
   - Weights drop from 508 MB to 254 MB for the replaced linears, and the microbenchmark peak from 922 to 672 MiB. The in-loop record's 990 MiB peak is the one-time conversion transient (measured at 989.6 MiB), because that record's peak counter is reset before the policy loads.
-  - TensorRT and prefix caching build on compiled BF16. TensorRT's own INT8 or FP8 paths, if tried, should be compared with this point.
+  - TensorRT and prefix caching build on compiled BF16. TensorRT's own INT8 or FP8 paths, if tried, should be compared with this point. **2026-11-30:** compared in D-035. TensorRT INT8 for the vision tower alone is faster than W8A8 (27.8 against 30.7 ms) and has lower action error (4.15% against 4.78%); FP8 was ruled out on accuracy.
 
 ## D-033: Conda numpy 2.2.6 with Accelerate BLAS in the Mac environment
 
@@ -605,3 +606,41 @@ Status values:
   - The CUDA 12.8 ceiling behind D-006 and D-009 is gone: torch 2.15 with CUDA 13, `tensorrt-cu13` and `torch-tensorrt` (whose 2.14.0 release pulls `tensorrt_cu13`) became possible. None is adopted yet.
   - **Records:** every RTX record up to 2026-11-19 ran on 570.124.04 with kernel 6.8.0-57; every one from 2026-11-27 02:22 on ran on 580.178.04 with kernel 6.8.0-149. Each record stores both in `environment`. Phase 1 comparisons that span the change: the step sweep and the 50-action point (D-025) on 570, and the action-count, `torch.compile` and W8A8 runs (D-028, D-029, D-032) on 580.
   - **No driver effect is visible beyond thermal spread.** Microbenchmark p50 with 3 steps (eager): 66.7 ms on 570 (2026-11-19, 75 °C mean), 70.1 ms on 580 with the same per-chunk work (2026-11-27, 76 °C) and 63.8 ms on 580 in a latency-only check (2026-11-30, 58 °C). The recorded runs measure the microbenchmark after 35 minutes of evaluation, so GPU temperature moves p50 by about 10% on one driver. Latency comparisons across the change hold within about 5%, and success comparisons are unaffected.
+
+## D-035: TensorRT INT8 vision tower with SmoothQuant, as measured points, not the working configuration
+
+- **Date:** 2026-11-30
+- **Status:** Accepted. Extends D-009, D-017, D-029 and D-032.
+- **Context:**
+  - The compiled working configuration (D-029) spends about 31 ms of a 39.6 ms chunk (microbenchmark, synthetic inputs) on fixed work: the vision tower and connector about 24 ms (two images) and the VLM prefix about 7 ms. Each denoising step costs about 2.7 ms.
+  - **BF16 TensorRT gains little.** For one image, a BF16 engine took 11.4 ms against 12.0 ms for compiled PyTorch. One image is about 212 GFLOP, so that is about 18.6 TFLOPS, at the BF16 tensor-core roofline of this 60 W GPU. TensorRT fuses the attention into one MHA kernel per layer, and the rest is BF16 GEMMs.
+  - **`torch-tensorrt` is not an option** on the kept cu126 stack: its 2.14.0 release installs `tensorrt_cu13` 11.1. The user kept cu126 after the driver allowed CUDA 13 (D-034). The dynamo ONNX exporter needs `onnxscript`, which is not installed. The legacy exporter works, but not on BF16 SDPA.
+  - **FP8 (E4M3) is accuracy-limited.** Image-feature error against FP32 stayed between 5.8% and 6.7% with per-tensor, per-token or smoothed scales (simulated on real LIBERO images). With 3 mantissa bits it lacks precision, not range. Speed was 7.1 ms per image.
+  - **INT8 needs SmoothQuant.** TensorRT INT8 uses static per-tensor activation scales. Without smoothing they gave 14% image-feature error, against 4.0% for W8A8's dynamic per-token scales. With SmoothQuant α = 0.9 the error was 4.5%, and keeping the MLP `fc2` in BF16 brought it to 2.8%. Its sensitivity is spread over all 12 layers.
+- **Decision:**
+  - [`vla/trt_vision.py`](../vla/trt_vision.py) exports the vision tower and connector to ONNX with the legacy exporter and eager attention. With lerobot's all-ones patch mask, the position ids are `arange(1024)`, and the export wrapper's output is bit-identical to `embed_image`.
+  - The ONNX graph surgery inserts, before every weight MatMul: a `Mul` by 1/s (SmoothQuant, s = amax_x^0.9 / amax_w^0.1 per input channel, which TensorRT fuses into the preceding LayerNorm or GELU); per-tensor INT8 Q/DQ on the activation; and INT8 weights per output channel, scaled by s. The engine is strongly typed (D-017), built with the `tensorrt-cu12` Python API (D-009), and cached under the gitignored `build/trt/`, keyed by the ONNX bytes, the TensorRT version and the GPU.
+  - Calibration: per-input-channel activation maxima from an FP32 copy of the tower, on 638 images captured from LIBERO rollouts with seed 0 (1 episode per task, working configuration). The evaluation seeds are 1000 to 1009. The maxima are committed as [`results/phase1/calibration/smolvla_vision_act_amax_seed0.json`](../results/phase1/calibration/smolvla_vision_act_amax_seed0.json) and regenerate bit-identically.
+  - At run time the engine is a torch custom op (`sixgig::trt_vision`) on torch's current stream. `torch.compile` keeps 0 graph breaks, and `reduce-overhead` captures the TensorRT launch in its CUDA graph. `--trt-vision {bf16,int8,int8-fc2-bf16}` in [`vla/libero_eval.py`](../vla/libero_eval.py) applies it after the precision conversion and before `--compile`, then moves the PyTorch tower to the CPU. It requires `--precision native` and excludes `--quantize`.
+  - **The user kept compiled BF16 as the working configuration.** Both INT8 variants are Pareto points.
+- **Alternatives considered:**
+  - FP8 E4M3. About 6% image-feature error at best; see Context.
+  - BF16 TensorRT for the vision tower and action head, as [plan.md](./plan.md) first listed. Measured for the tower at about 4% faster; estimated at 2 to 3.5 ms for both. The action head was not exported: it is about 8 ms of the chunk, and INT8 GEMMs at its 50 tokens are slower than BF16 (D-032).
+  - `torch-tensorrt`, or NVIDIA ModelOpt for Q/DQ insertion. Each adds a dependency; `torch-tensorrt` would also bring the CUDA 13 TensorRT.
+  - Calibrating on random inputs. Out of distribution; on noise images, unsmoothed INT8 had 22% error.
+- **Consequences:**
+  - Full 400-episode runs on top of 3 steps, 25 actions and `--compile reduce-overhead`, from commit `9cb7f47` with a clean tree:
+
+    | Variant | Success | Paired vs compiled BF16 (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 | Action error vs FP32 |
+    |---------|---------|--------------------------------------------|-------------------|--------------------|----------------------|
+    | Compiled BF16 (working configuration) | 76.0% (304) | — | 43.1 / 44.1 ms | 41.5 ms | 0.84% |
+    | `--trt-vision int8` | 77.5% (310) | 17 / 23, p = 0.43 | 27.8 / 28.5 ms | 27.0 ms | 4.15% |
+    | `--trt-vision int8-fc2-bf16` | 75.75% (303) | 25 / 24, p = 1.0 | 32.0 / 32.8 ms | 30.5 ms | 2.89% |
+    | W8A8 (D-032) | 74.0% (296) | 28 / 20, p = 0.31 | 30.7 / 31.8 ms | 30.8 ms | 4.78% |
+
+  - `int8` is the fastest measured point: 1.55× compiled BF16 and 5.1× the 10-step baseline. Against W8A8 it is faster, has lower action error, and scored 3.5 points higher (p = 0.059).
+  - Action error is the mean relative error of the 50-action chunk against an FP32 policy with the same noise, over 48 preprocessed observations from held-out rollouts (seed 2000). Per image, on 64 held-out images, image-feature error against FP32 is 4.4% (`int8`), 3.0% (`int8-fc2-bf16`), 0.81% (TensorRT BF16) and 0.63% (PyTorch BF16), at 6.5, 8.2, 12.0 and 12.1 ms. Records: `results/phase1/smolvla_vision_trt_*.json`.
+  - **Memory.** The `int8` engine is 106 MiB with 11 MiB of scratch (`int8-fc2-bf16`: 133 and 14 MiB), allocated by TensorRT outside PyTorch's counters. PyTorch's steady-state peak drops from 922 to 718 MiB, because the tower moves to the CPU. The in-loop records show 1,023 MiB, which is the one-time export transient, as with W8A8.
+  - **Build cost.** The first run builds the engine in 16 to 22 s; later runs load it from `build/trt/`.
+  - **Fragility.** The export depends on transformers' SigLIP internals and the legacy TorchScript exporter, which PyTorch has deprecated. A transformers or torch upgrade must re-check `vla.trt_vision check`.
+  - The calibration covers the working configuration's image distribution. A different camera setup or task suite needs a new capture.

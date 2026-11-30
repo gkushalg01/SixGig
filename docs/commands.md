@@ -52,12 +52,22 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead` | The working configuration from 2026-11-30: the same, with `torch.compile` and CUDA graphs (D-029). Later optimizations build on it. The first chunk compiles for about 45 s with a cold cache. |
 | `... --compile default` | Other compile modes: `default`, `reduce-overhead`, `max-autotune-no-cudagraphs`, `max-autotune`. The record name gets `_compile_<mode>`, and `metrics.compile` holds the graph-break count, which should be 0. |
 | `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --quantize w8a8 --compile reduce-overhead` | The working configuration with INT8 weights and activations in the vision tower, connector and VLM linears (D-032), applied before compiling. CUDA only. The record name gets `_w8a8`, and `metrics.quantize` counts the replaced linears. Measured point, not the working configuration. |
+| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --trt-vision int8 --compile reduce-overhead` | The working configuration with the vision tower and connector as a TensorRT INT8 engine (SmoothQuant, static scales; D-035). Modes: `bf16`, `int8`, `int8-fc2-bf16`. The first run builds the engine (about 20 s) into the gitignored `build/trt/`. The record name gets `_trt_vision_<mode>`, and `metrics.trt_vision` holds the engine size and the number of INT8 linears. Measured point (27.8 ms, 77.5%), not the working configuration. |
 | `TORCH_LOGS=recompiles,graph_breaks python -m vla.libero_eval ... --compile default` | Prints every dynamo graph break and recompile, with its reason and source line. |
 | `python -m vla.libero_eval --precision native --policy-override n_action_steps=10` | Executes 10 of the 50 actions in each chunk before predicting the next one (D-021). |
 | `... --policy-override num_steps=5 --policy-override n_action_steps=25 --tag fast` | Combines overrides; `--tag` replaces the automatic record-name suffix. |
 | `python -m vla.libero_eval --precision native --suites libero_spatial --task-ids 0 --episodes 2 --results-suite tmp/dev` | A small custom run: one suite, one task, two episodes. |
 | `... --videos 4` | Saves the first 4 episodes as videos under `results/tmp/lerobot-eval/<variant>-<time>/videos/`. |
 | `python -m vla.libero_eval --help` | Lists every option. |
+
+## Phase 1: TensorRT vision tower (`vla/trt_vision.py`)
+
+| Command | What it does |
+|---------|--------------|
+| `python -m vla.trt_vision capture --seed 0 --out build/trt/images_seed0.pt` | Runs 1 LIBERO episode per task (40 episodes, about 5 minutes) with the working configuration and saves every image that reaches the vision tower (638 for seed 0, about 1 GB). Seed 0 is for calibration; the evaluation uses 1000 to 1009 (D-035). |
+| `python -m vla.trt_vision calibrate --images build/trt/images_seed0.pt` | Writes the per-channel activation maxima the INT8 engine is built from to `results/phase1/calibration/smolvla_vision_act_amax_seed0.json`. Regenerates the committed file bit-identically. |
+| `python -m vla.trt_vision check --mode int8 --images build/trt/images_seed2000.pt` | Builds or loads the engine and writes `smolvla_vision_trt_<mode>` to `results/phase1/`: per-image latency against compiled PyTorch, and image-feature error against FP32 on 64 held-out images. Capture the held-out images first with `capture --seed 2000`. Use `--results-suite tmp/dev` for scratch runs. |
+| `rm -rf build/trt/*.engine` | Deletes the cached engines. They rebuild on the next run, for example after a TensorRT or driver change. |
 
 ## Results
 
