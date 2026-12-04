@@ -1,0 +1,306 @@
+{
+  "schema_version": 1,
+  "name": "smolvla_action_drift",
+  "suite": "phase1",
+  "status": "ok",
+  "error": null,
+  "started_at": "2026-12-01T22:21:59.298327+05:30",
+  "wall_time_s": 199.0600649889966,
+  "params": {
+    "policy": "lerobot/smolvla_libero",
+    "revision": "a24f1f3804",
+    "observations": "obs_seed2000.pt",
+    "capture_seed": 2000,
+    "n_observations": 323,
+    "policy_overrides": {
+      "num_steps": 3,
+      "n_action_steps": 25
+    },
+    "n_executed_actions": 25,
+    "noise_seed": 0,
+    "reference": {
+      "name": "fp32",
+      "precision": "fp32",
+      "quantize": null,
+      "trt_vision": null,
+      "compile": null
+    },
+    "osc_pose_scale": {
+      "pos_m_per_unit": 0.05,
+      "rot_rad_per_unit": 0.5
+    }
+  },
+  "warmup_iters": 0,
+  "latency_source": null,
+  "latency_ms": null,
+  "latency_ms_samples": [],
+  "task": null,
+  "metrics": {
+    "reference_action_abs_mean": 0.27073898911476135,
+    "variants": {
+      "native": {
+        "action_rel_error": {
+          "mean": 0.006562045195964873,
+          "p50": 0.003793932930036204,
+          "p95": 0.013858255658159737,
+          "max": 0.2223255328262136
+        },
+        "chunk_pos_drift_mm": {
+          "mean": 2.375027242909597,
+          "p50": 2.164921580538246,
+          "p95": 4.762116601915778,
+          "max": 7.95350329403079
+        },
+        "chunk_rot_drift_deg": {
+          "mean": 0.25240508210104134,
+          "p50": 0.2275234792078211,
+          "p95": 0.49396857608260947,
+          "max": 1.1450856534081826
+        },
+        "step_pos_error_mm": {
+          "mean": 0.1707132078750693,
+          "p50": 0.1530677590776084,
+          "p95": 0.34203518677376377,
+          "max": 2.5669851104561356
+        },
+        "gripper_flip_pct": 0.061919504643962855,
+        "chunks_with_gripper_flip_pct": 1.5479876160990713,
+        "chunk_rel_error": 0.008591333404183388,
+        "config": {
+          "name": "native",
+          "precision": "native",
+          "quantize": null,
+          "trt_vision": null,
+          "compile": null
+        }
+      },
+      "native_compile": {
+        "action_rel_error": {
+          "mean": 0.0042858162061288774,
+          "p50": 0.0023523306787205786,
+          "p95": 0.011029698920587217,
+          "max": 0.13438909544552835
+        },
+        "chunk_pos_drift_mm": {
+          "mean": 1.7001955519119283,
+          "p50": 1.5446755660531541,
+          "p95": 3.2206305654425402,
+          "max": 6.452223376442779
+        },
+        "chunk_rot_drift_deg": {
+          "mean": 0.1738447150747335,
+          "p50": 0.15430872347047636,
+          "p95": 0.36964983866723733,
+          "max": 0.6256629208953489
+        },
+        "step_pos_error_mm": {
+          "mean": 0.11448471148484232,
+          "p50": 0.10093184819673122,
+          "p95": 0.233733027735938,
+          "max": 1.2959431610987984
+        },
+        "gripper_flip_pct": 0.02476780185758514,
+        "chunks_with_gripper_flip_pct": 0.6191950464396285,
+        "chunk_rel_error": 0.0054754093289375305,
+        "config": {
+          "name": "native_compile",
+          "precision": "native",
+          "quantize": null,
+          "trt_vision": null,
+          "compile": "reduce-overhead"
+        }
+      },
+      "w8a8_compile": {
+        "action_rel_error": {
+          "mean": 0.03368007840906396,
+          "p50": 0.016222997432989678,
+          "p95": 0.1532316925753553,
+          "max": 0.41348746864811503
+        },
+        "chunk_pos_drift_mm": {
+          "mean": 13.976211878659317,
+          "p50": 12.498645439625669,
+          "p95": 28.964812157373675,
+          "max": 79.80779480850407
+        },
+        "chunk_rot_drift_deg": {
+          "mean": 1.5580559523030681,
+          "p50": 1.4634774597482731,
+          "p95": 3.1236317765414623,
+          "max": 7.694760037632858
+        },
+        "step_pos_error_mm": {
+          "mean": 0.8410472066124028,
+          "p50": 0.716850361419604,
+          "p95": 1.881289888400404,
+          "max": 6.705638118892056
+        },
+        "gripper_flip_pct": 0.2352941176470588,
+        "chunks_with_gripper_flip_pct": 5.572755417956656,
+        "chunk_rel_error": 0.04348896071314812,
+        "config": {
+          "name": "w8a8_compile",
+          "precision": "native",
+          "quantize": "w8a8",
+          "trt_vision": null,
+          "compile": "reduce-overhead"
+        }
+      },
+      "trt_vision_bf16_compile": {
+        "action_rel_error": {
+          "mean": 0.005353712112458997,
+          "p50": 0.0027742928852768165,
+          "p95": 0.014494918811784894,
+          "max": 0.1139916040529554
+        },
+        "chunk_pos_drift_mm": {
+          "mean": 1.955126009711849,
+          "p50": 1.7742774939155999,
+          "p95": 4.000999247460155,
+          "max": 6.571647032683072
+        },
+        "chunk_rot_drift_deg": {
+          "mean": 0.22742871361681544,
+          "p50": 0.19713301195844116,
+          "p95": 0.461378173082158,
+          "max": 0.8295966794803004
+        },
+        "step_pos_error_mm": {
+          "mean": 0.1367431101752098,
+          "p50": 0.1195649908202876,
+          "p95": 0.28034323326474464,
+          "max": 1.6195467149332352
+        },
+        "gripper_flip_pct": 0.04953560371517028,
+        "chunks_with_gripper_flip_pct": 1.238390092879257,
+        "chunk_rel_error": 0.006813050713390112,
+        "config": {
+          "name": "trt_vision_bf16_compile",
+          "precision": "native",
+          "quantize": null,
+          "trt_vision": "bf16",
+          "compile": "reduce-overhead"
+        },
+        "trt_engine": "build/trt/smolvla_vision_bf16_3faae70ff7c375a7.engine"
+      },
+      "trt_vision_int8_compile": {
+        "action_rel_error": {
+          "mean": 0.028779892782404917,
+          "p50": 0.010143844279653964,
+          "p95": 0.19560568572380024,
+          "max": 0.3853152767639678
+        },
+        "chunk_pos_drift_mm": {
+          "mean": 7.991647996174259,
+          "p50": 7.211605813577229,
+          "p95": 16.85688389226828,
+          "max": 36.95592669142481
+        },
+        "chunk_rot_drift_deg": {
+          "mean": 0.9224277836290413,
+          "p50": 0.8406297640800614,
+          "p95": 1.7070320391816767,
+          "max": 3.1401614012439203
+        },
+        "step_pos_error_mm": {
+          "mean": 0.5471499889530019,
+          "p50": 0.45916427853699554,
+          "p95": 1.2010409861886944,
+          "max": 5.08182856701544
+        },
+        "gripper_flip_pct": 0.2848297213622291,
+        "chunks_with_gripper_flip_pct": 6.811145510835913,
+        "chunk_rel_error": 0.03376895561814308,
+        "config": {
+          "name": "trt_vision_int8_compile",
+          "precision": "native",
+          "quantize": null,
+          "trt_vision": "int8",
+          "compile": "reduce-overhead"
+        },
+        "trt_engine": "build/trt/smolvla_vision_int8_e24c3c71f05b9ec1.engine"
+      },
+      "trt_vision_int8_fc2_bf16_compile": {
+        "action_rel_error": {
+          "mean": 0.014860983432806446,
+          "p50": 0.007065234919973409,
+          "p95": 0.06461232306229596,
+          "max": 0.28010175768625734
+        },
+        "chunk_pos_drift_mm": {
+          "mean": 5.539888691173529,
+          "p50": 5.130488503495216,
+          "p95": 10.881397120856992,
+          "max": 21.825224996518035
+        },
+        "chunk_rot_drift_deg": {
+          "mean": 0.6348523661417885,
+          "p50": 0.588498171784248,
+          "p95": 1.2428481678876488,
+          "max": 1.9925005959802722
+        },
+        "step_pos_error_mm": {
+          "mean": 0.3733286762434836,
+          "p50": 0.31860799320560373,
+          "p95": 0.7942546722230845,
+          "max": 3.438021194965426
+        },
+        "gripper_flip_pct": 0.09907120743034056,
+        "chunks_with_gripper_flip_pct": 2.476780185758514,
+        "chunk_rel_error": 0.021935153752565384,
+        "config": {
+          "name": "trt_vision_int8_fc2_bf16_compile",
+          "precision": "native",
+          "quantize": null,
+          "trt_vision": "int8-fc2-bf16",
+          "compile": "reduce-overhead"
+        },
+        "trt_engine": "build/trt/smolvla_vision_int8-fc2-bf16_fa5306c9e6e338fc.engine"
+      }
+    }
+  },
+  "gpu_telemetry": null,
+  "environment": {
+    "git": {
+      "commit": "254c7730eb4da6176e6923e7586b3bcee81ede05",
+      "dirty": true
+    },
+    "python": "3.12.16",
+    "conda_env": "sixgig",
+    "packages": {
+      "torch": "2.14.1+cu126",
+      "torchvision": "0.29.1+cu126",
+      "tensorrt-cu12": "11.4.0.106",
+      "tensorrt-cu12-libs": "11.4.0.106",
+      "mujoco": "3.8.1",
+      "numpy": "2.2.6",
+      "onnx": "1.23.2",
+      "nvidia-ml-py": "13.615.71",
+      "lerobot": "0.7.0",
+      "transformers": "5.22.2"
+    },
+    "cuda": {
+      "nvcc_path": "/home/ats/miniconda3/envs/sixgig/bin/nvcc",
+      "nvcc_release": "12.6, V12.6.85",
+      "torch_cuda": "12.6",
+      "cudnn": 91002,
+      "gpu_name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "driver": "580.178.04",
+      "compute_capability": "8.9",
+      "vram_total_mib": 6141.0,
+      "driver_cuda_version": 13000
+    },
+    "machine": {
+      "hostname": "ats",
+      "os": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+      "kernel": "6.8.0-149-generic",
+      "cpu_model": "12th Gen Intel(R) Core(TM) i7-12650H",
+      "cpu_count": 16,
+      "on_ac_power": true,
+      "platform_profile": null,
+      "cpu_governor": "powersave",
+      "energy_performance_preference": "balance_performance"
+    }
+  },
+  "notes": []
+}

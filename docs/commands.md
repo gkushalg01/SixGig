@@ -52,7 +52,7 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead` | The working configuration from 2026-11-30: the same, with `torch.compile` and CUDA graphs (D-029). Later optimizations build on it. The first chunk compiles for about 45 s with a cold cache. |
 | `... --compile default` | Other compile modes: `default`, `reduce-overhead`, `max-autotune-no-cudagraphs`, `max-autotune`. The record name gets `_compile_<mode>`, and `metrics.compile` holds the graph-break count, which should be 0. |
 | `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --quantize w8a8 --compile reduce-overhead` | The working configuration with INT8 weights and activations in the vision tower, connector and VLM linears (D-032), applied before compiling. CUDA only. The record name gets `_w8a8`, and `metrics.quantize` counts the replaced linears. Measured point, not the working configuration. |
-| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --trt-vision int8 --compile reduce-overhead` | The working configuration with the vision tower and connector as a TensorRT INT8 engine (SmoothQuant, static scales; D-035). Modes: `bf16`, `int8`, `int8-fc2-bf16`. The first run builds the engine (about 20 s) into the gitignored `build/trt/`. The record name gets `_trt_vision_<mode>`, and `metrics.trt_vision` holds the engine size and the number of INT8 linears. Measured point (27.8 ms, 77.5%), not the working configuration. |
+| `python -m vla.libero_eval --precision native --policy-override num_steps=3 --policy-override n_action_steps=25 --trt-vision int8 --compile reduce-overhead` | The working configuration with the vision tower and connector as a TensorRT INT8 engine (SmoothQuant, static scales; D-035). Modes: `bf16`, `int8`, `int8-fc2-bf16`. The first run builds the engine (about 20 s) into the gitignored `build/trt/`. The record name gets `_trt_vision_<mode>`, and `metrics.trt_vision` holds the engine size and the number of INT8 linears. Measured points: `int8` 27.8 ms at 77.5%, `int8-fc2-bf16` 32.0 ms at 75.75%, `bf16` 39.6 ms at 74.75%; none is the working configuration. |
 | `TORCH_LOGS=recompiles,graph_breaks python -m vla.libero_eval ... --compile default` | Prints every dynamo graph break and recompile, with its reason and source line. |
 | `python -m vla.libero_eval --precision native --policy-override n_action_steps=10` | Executes 10 of the 50 actions in each chunk before predicting the next one (D-021). |
 | `... --policy-override num_steps=5 --policy-override n_action_steps=25 --tag fast` | Combines overrides; `--tag` replaces the automatic record-name suffix. |
@@ -68,6 +68,13 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `python -m vla.trt_vision calibrate --images build/trt/images_seed0.pt` | Writes the per-channel activation maxima the INT8 engine is built from to `results/phase1/calibration/smolvla_vision_act_amax_seed0.json`. Regenerates the committed file bit-identically. |
 | `python -m vla.trt_vision check --mode int8 --images build/trt/images_seed2000.pt` | Builds or loads the engine and writes `smolvla_vision_trt_<mode>` to `results/phase1/`: per-image latency against compiled PyTorch, and image-feature error against FP32 on 64 held-out images. Capture the held-out images first with `capture --seed 2000`. Use `--results-suite tmp/dev` for scratch runs. |
 | `rm -rf build/trt/*.engine` | Deletes the cached engines. They rebuild on the next run, for example after a TensorRT or driver change. |
+
+## Phase 1: action drift (`vla/action_drift.py`)
+
+| Command | What it does |
+|---------|--------------|
+| `python -m vla.action_drift capture --seed 2000 --out build/drift/obs_seed2000.pt` | Runs 1 LIBERO episode per task (40 episodes, about 5 minutes) in the working configuration, eager, and saves every preprocessed observation that reaches the policy (323 for seed 2000, about 250 MB, camera frames stored losslessly as uint8). Seed 2000 is held out from calibration (0) and evaluation (1000 to 1009) (D-038). |
+| `python -m vla.action_drift measure --obs build/drift/obs_seed2000.pt` | Replays the observations through FP32 eager (the reference) and every deployed variant (BF16 eager and compiled, W8A8, TensorRT `bf16` / `int8` / `int8-fc2-bf16`) with the same flow-matching noise, and writes `smolvla_action_drift` to `results/phase1/`: chunk error, commanded end-effector drift per chunk in mm and degrees (OSC_POSE scaling), per-step error and gripper flips. About 3.5 minutes. `--limit 4 --results-suite tmp/dev` is a quick check. |
 
 ## Phase 1: prefix-caching ablation (`vla/prefix_cache.py`)
 
@@ -85,6 +92,18 @@ Every run writes two records: `smolvla_libero_eval_<variant>` (task success and 
 | `rm -rf results/tmp/*` | Deletes scratch records and lerobot output. Everything under `results/tmp/` is gitignored. |
 | `du -sh ~/.cache/huggingface ~/.cache/libero results/tmp` | Disk used by model downloads, LIBERO assets and scratch output. |
 | `df -h /` | Free disk space (about 49 GB on 2026-11-18). |
+
+## Report, charts and slides (`report/`)
+
+These run from any Python 3.10+ with [`report/requirements.txt`](../report/requirements.txt) installed, outside the `sixgig` environment (D-037). On the RTX laptop a venv exists at `~/.venvs/sixgig-report`.
+
+| Command | What it does |
+|---------|--------------|
+| `python3 -m venv ~/.venvs/sixgig-report && ~/.venvs/sixgig-report/bin/pip install -r report/requirements.txt` | Creates the report environment (once per machine). |
+| `python report/build_figures.py` | Builds every data chart from `results/` into `report/figures/` (SVG and PNG), plus `sources.json` (the records behind each chart), `data.json` and `paired.json` (every paired test). |
+| `python report/build_diagrams.py` | Builds the explanatory diagrams (`report/figures/diag_*`). |
+| `python report/build_report.py` | Writes the two self-contained HTML reports: `report/SixGig_Phase1_Report.html` (technical) and `report/SixGig_Phase1_Report_Explained.html` (newcomer edition). The text is in `report/src/report.html`. |
+| `python report/build_slides.py` | Writes the presentation, `report/SixGig_Phase1_presentation.pptx`, with speaker notes. |
 
 ## Git
 

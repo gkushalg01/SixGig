@@ -1,0 +1,390 @@
+<header class="hero">
+  <div class="eyebrow">HPC Capstone · Engineering report · Phase 1</div>
+  <h1>Real-time robot AI inside 6&nbsp;GB</h1>
+  <p class="dek">We made SmolVLA, a 450-million-parameter robot policy, 3.3× faster on a 60-watt laptop GPU while raising its task success from 63.5% to 76.0% — and mapped the speed–accuracy frontier on two very different machines.</p>
+  <div class="meta"><span><b>Project</b> SixGig</span><span><b>Date</b> December 2026</span><span><b>Hardware</b> RTX 4050 Laptop (6 GB) · Apple M4 Pro (24 GB)</span><span><b>Code</b> <a href="https://github.com/gkushalg01/SixGig">github.com/gkushalg01/SixGig</a></span></div>
+  <!--N--><div class="edition-banner"><b>Newcomer edition.</b> This is the full technical report with plain-language explanations added. Blue boxes explain the idea behind each technical paragraph, and terms with a dotted underline show a definition when you hover over (or tap) them. A glossary is at the end. The technical edition has the same content without the blue boxes.</div><!--/N-->
+</header>
+
+<div class="keynums">
+  <div><div class="n">3.3×</div><div class="l">faster working configuration: 142.6 → 43.1 ms per action chunk (in-loop p50)</div></div>
+  <div><div class="n">+12.5 pts</div><div class="l">task success on LIBERO: 63.5% → 76.0% (paired p = 3.1 × 10⁻⁷)</div></div>
+  <div><div class="n">5.1×</div><div class="l">fastest measured point: TensorRT INT8 vision tower, 27.8 ms at 77.5%</div></div>
+  <div><div class="n">22</div><div class="l">configurations × 400 episodes each, on two machines, every one a committed JSON record</div></div>
+</div>
+
+{{toc}}
+
+<main>
+
+<div class="tldr">
+  <div class="h">Summary</div>
+  <ul>
+    <li>A <b>vision-language-action model (VLA)</b> turns camera images and a typed instruction into robot motions. We optimized the open SmolVLA model for real-time use on an RTX 4050 laptop GPU with 6 GB of memory and a 60 W power cap, and ported it to Apple's MLX on an M4 Pro.</li>
+    <li>We measured every change with the same 400 simulated manipulation episodes (the LIBERO benchmark), compared success episode by episode with an exact McNemar test, and timed every one of the thousands of inferences inside the control loop.</li>
+    <li><b>The biggest gains came from doing less work, not from faster kernels.</b> Three denoising steps instead of ten halved latency with no loss of success. Re-planning after 25 of the 50 predicted actions raised success by 13.8 points at no latency cost.</li>
+    <li><code>torch.compile</code> with CUDA graphs added 1.69×. After that the chunk is compute-bound: the vision tower runs at about 80% of the GPU's measured BF16 roofline.</li>
+    <li>INT8 only helps where the work is compute-bound. A TensorRT INT8 vision tower, calibrated with SmoothQuant, is the fastest point (27.8 ms, 77.5% success, 5.1×). We kept BF16 as the working configuration because the test cannot rule out small drops in success, and INT8 has about 6× the action error: replayed on held-out observations, it commands 8.0 mm of end-effector drift per chunk against 2.4 mm for the checkpoint's own BF16.</li>
+    <li>The MLX port reproduces the model's success exactly where it should (bit-identical runs) and matches the RTX at every paired configuration. The Mac's best point is 81.25% at 113.1 ms.</li>
+  </ul>
+</div>
+
+<!--N-->
+<h2 id="start-here">Start here: the two-minute version</h2>
+<p>Imagine a robot arm on a kitchen table. A camera shows it a bowl and a plate, and someone types "put the bowl on the plate". A <b>vision-language-action model</b> is a neural network that looks at the camera picture, reads the sentence and decides how the arm should move next. It is the robot's reflexes.</p>
+<p>Reflexes have to be quick. If the network takes too long to think, the robot either freezes while it waits or keeps moving on stale information. Our model doesn't decide one motion at a time: it plans the next 50 small motions at once, a "chunk", and the robot carries them out while the world keeps changing.</p>
+<p>We wanted this to run fast on an ordinary gaming laptop. Its graphics chip (GPU) has only 6 GB of memory and is limited to 60 watts of power. We changed one thing at a time and measured each change honestly. Every change was tested on the same 400 simulated tasks, to check that it made the robot faster without making it worse at its job.</p>
+<div class="explain analogy"><p>Think of a chef who reads an order and plans the next 50 knife movements. We taught the chef to plan with three rough sketches instead of ten careful drafts (same result, half the time). We had them look up again after 25 movements instead of 50 (fewer mistakes). We gave them a pre-arranged kitchen, so they stop walking back and forth between tools (the compiler). And we let them use a smaller, faster knife for the chopping (lower-precision maths), which needed care so the cuts stayed accurate.</p></div>
+<p>The result: the "thinking time" for each chunk fell from 142.6 milliseconds to 43.1 milliseconds, and the robot now succeeds in 76% of tasks instead of 63.5%. A millisecond is a thousandth of a second, so 43 ms is about a tenth of a blink. The fastest version we measured needs 27.8 ms. We also rebuilt the whole network for Apple's chips and showed that it behaves identically there.</p>
+<!--/N-->
+
+<h2 id="objective"><span class="num">1</span>Project objective</h2>
+<p>A [[vision-language-action model|A neural network that takes camera images and a written instruction and outputs robot actions directly. VLA for short.]] (VLA) maps camera images and a language instruction directly to robot actions. VLAs are promising because one network handles perception, instruction following and motor control. They are also expensive: the smallest useful ones still have hundreds of millions of parameters, and they have to produce actions fast enough to close a control loop.</p>
+<p>SixGig asks how much robot intelligence fits, in real time, inside the 6 GB of VRAM of a laptop RTX 4050. The full project plan has three phases: optimize a VLA (Phase 1), build a GPU sampling-based controller (MPPI, Phase 2), and connect both to an Apple-silicon planner over the network (Phase 3). For this capstone we deliver <b>Phase 1 as a complete project</b>; Phases 2 and 3 are future work (decision D-037).</p>
+
+<div class="callout key">
+  <div class="h">Problem statement</div>
+  <p>Minimize the inference latency of a pretrained VLA on a power-limited 6 GB laptop GPU, without reducing its task success, and characterize the trade-off between success, latency and memory on two hardware platforms (CUDA and Apple MLX). Every claim must be backed by a reproducible benchmark record.</p>
+</div>
+
+<p>Concretely, we set four objectives:</p>
+<ol>
+  <li><b>Latency.</b> Reduce the time to produce one action chunk, measured in the control loop (in-loop p50 and p99), as far as possible.</li>
+  <li><b>Success.</b> Keep LIBERO task success at or above the baseline, with a paired statistical test for every change.</li>
+  <li><b>Coverage.</b> Try every mandatory optimization class from the plan: fewer denoising steps, fewer executed actions, <code>torch.compile</code>, INT8 quantization, TensorRT export and prefix caching. Port the model to a second platform (MLX).</li>
+  <li><b>Evidence.</b> Record every run as JSON with its git commit, environment and GPU telemetry, and plot the result as a Pareto chart of success against latency and memory for both machines.</li>
+</ol>
+<!--N--><div class="explain"><p><b>Latency</b> is the waiting time between asking the network for a decision and getting it, here measured in milliseconds per chunk. <b>p50</b> (the median) is the typical waiting time: half of the measurements are faster. <b>p99</b> is the near-worst case: only 1 in 100 measurements is slower. Robots care about p99, because one slow decision can make the arm miss.</p><p><b>VRAM</b> is the graphics card's own memory, where the network has to live while it runs. 6 GB is small by AI standards.</p></div><!--/N-->
+
+<h2 id="hardware"><span class="num">2</span>Hardware specifications</h2>
+<p>We used two personal machines with very different designs: a Windows-class gaming laptop running Linux with a discrete NVIDIA GPU, and an Apple MacBook whose CPU and GPU share one pool of memory.</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th></th><th>RTX laptop (System 1, CUDA)</th><th>MacBook M4 Pro (MLX / MPS)</th></tr></thead>
+<tbody>
+<tr><td>CPU</td><td>Intel Core i7-12650H, 23 GB RAM</td><td>Apple M4 Pro</td></tr>
+<tr><td>Accelerator</td><td>NVIDIA RTX 4050 Laptop GPU, Ada Lovelace (sm_89), 6,141 MiB VRAM, 96-bit GDDR6 at 16 Gbps (192 GB/s theoretical)</td><td>Integrated Apple GPU, 24 GB unified memory shared with the CPU</td></tr>
+<tr><td>Power</td><td>60 W enforced board power limit; heavy GEMMs hit it (<code>sw_power_cap</code>)</td><td>Laptop power envelope; on AC for all runs</td></tr>
+<tr><td>OS and driver</td><td>Ubuntu 22.04, kernel 6.8.0-149, NVIDIA driver 580.178.04 with <code>nvidia-drm.modeset=0</code> (runs before 2026-11-27: driver 570.124.04, kernel 6.8.0-57)</td><td>macOS 26.6.2</td></tr>
+<tr><td>Framework</td><td>Python 3.12.16, PyTorch 2.14.1+cu126, CUDA 12.6 toolkit, TensorRT 11.4.0.106 (<code>tensorrt-cu12</code>)</td><td>MLX 0.32.4, PyTorch 2.14.1 (MPS backend)</td></tr>
+<tr><td>Robotics stack</td><td colspan="2">lerobot 0.7.0, transformers 5.22.2, MuJoCo 3.8.1, robosuite 1.4.0, hf-libero 0.1.5 (identical on both machines)</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Before any model work, we measured what the RTX laptop can actually deliver (Phase 0). Datasheet numbers assume full power, and this GPU never gets it: every heavy matrix multiply hit the 60 W cap, and FP32 and TF32 also hit a thermal limit. The measured BF16 tensor-core rate of 22.4 TFLOPS and memory bandwidth of 172 GB/s (90% of theoretical) are the roofs we use for all later analysis.</p>
+
+<figure data-fig="hardware"><figcaption>Measured capability of the RTX 4050 laptop. Left: 4096³ matrix multiply in four precisions and a TensorRT FP16 MLP. Right: effective bandwidth of a custom CUDA SAXPY kernel against the theoretical peak. MuJoCo simulated the 7-joint arm at 106,000 steps per second on the CPU, 212× faster than real time.</figcaption></figure>
+<!--N--><div class="explain"><p>A <b>GPU</b> is a chip with thousands of small calculators that work in parallel, which suits neural networks because they are mostly huge grids of multiplications. <b>TFLOPS</b> means trillions of arithmetic operations per second: the GPU's speed limit for maths. <b>GB/s</b> is how fast data moves between the GPU's memory and its calculators: its speed limit for fetching ingredients. A program is held back by whichever limit it hits first.</p><p><b>FP32, TF32, FP16 and BF16</b> are number formats. FP32 stores each number in 32 bits, which is precise but slow. BF16 and FP16 use 16 bits: half the memory, and special "tensor cores" can multiply them about 4× faster. That is why the BF16 bar is four times the FP32 bar.</p></div><!--/N-->
+
+<h2 id="baseline"><span class="num">3</span>Starting point and baseline</h2>
+
+<h3>The model: SmolVLA</h3>
+<p>We use <code>lerobot/smolvla_libero</code>, the LIBERO fine-tune of SmolVLA released with Hugging Face's lerobot library (pinned to revision <code>a24f1f3804</code>). It has 450 million parameters: 446.8 M are stored in BF16, and 3.3 M input and output projections are in FP32. It has three parts, and they matter because each one responds differently to optimization:</p>
+<ul>
+  <li>A <b>vision tower</b> (SigLIP, 12 layers, 768 wide) encodes each of the two 512×512 camera images as 1,024 patches. A <b>connector</b> then compresses them to 64 tokens per image.</li>
+  <li>A <b>VLM backbone</b> (the SmolLM2 text model, cut to 16 layers, 960 wide) processes a 177-token prefix: 128 image tokens, 48 language tokens (padded) and 1 robot-state token. It runs once per chunk, and its keys and values are cached.</li>
+  <li>An <b>action expert</b> (16 layers, 720 wide) generates a chunk of 50 seven-dimensional actions by <a href="#flow">flow matching</a>. It starts from Gaussian noise and refines it over N denoising steps (10 in the checkpoint), attending to the cached prefix at every step.</li>
+</ul>
+<figure data-fig="diag_smolvla" class="wide"><figcaption>SmolVLA's inference path. The vision tower and VLM run once per chunk; the action expert runs once per denoising step. Stage costs are for the compiled working configuration on the RTX 4050.</figcaption></figure>
+<!--N--><div class="explain"><p>The network is like a three-person team. The <b>vision tower</b> looks at the photos and writes a compact description of them: 64 "tokens" per image, where a token is a short vector of numbers summarizing a piece of the scene. The <b>language model</b> (VLM) reads that description together with the instruction and the robot's joint positions, and forms an understanding of the situation. The <b>action expert</b> turns that understanding into 50 concrete motions.</p><p><b>Parameters</b> are the network's learned numbers. 450 million of them take 865 MB on disk. <b>Attention</b> is how each token looks at the others to decide what matters. The <b>keys and values (K/V)</b> are what each token offers to be looked at. Saving them once and reusing them is called a <b>KV cache</b>.</p></div><!--/N-->
+
+<h3>The task suite: LIBERO</h3>
+<p>LIBERO is a set of language-conditioned manipulation tasks for a simulated Franka Panda arm in MuJoCo, run at 20 Hz. We use its four standard suites: <code>libero_spatial</code>, <code>libero_object</code>, <code>libero_goal</code> and the long-horizon <code>libero_10</code>. Each has 10 tasks, and we run 10 seeded episodes per task (seeds 1000–1009), which gives <b>400 episodes per configuration</b>. We don't reimplement the evaluation: <code>vla/libero_eval.py</code> calls lerobot's own <code>lerobot-eval</code> unchanged and adds hooks for precision, compilation, quantization and timing (D-023). That way our success rates are comparable with lerobot's protocol.</p>
+<figure data-fig="diag_loop" class="wide"><figcaption>The closed loop we measure. The simulator renders two cameras; lerobot pre-processes them on the CPU; the network produces a 50-action chunk; the first n actions are executed before the policy is asked again. The same loop runs on both machines, with the network on CUDA or in our MLX port.</figcaption></figure>
+
+<h3>Baseline results</h3>
+<p>The checkpoint is already mixed precision, so "cast everything to FP16" isn't a well-defined baseline. Casting the whole policy to BF16 even crashed with a dtype mismatch, because lerobot feeds FP32 state into the FP32 projections. We therefore defined four precision modes that convert tensors according to their stored type (D-022). We took the checkpoint as stored, <code>native</code>, as the baseline.</p>
+<figure data-fig="precision" class="wide"><figcaption>Baseline in four precision modes (10 denoising steps, 50 executed actions, eager PyTorch). Success does not depend on precision; latency and memory do.</figcaption></figure>
+<ul>
+  <li><b>Baseline (<code>native</code>): 63.5% success (254/400), 142.6 ms per chunk in the loop (p99 158.3 ms), 923 MiB peak memory.</b></li>
+  <li>FP32 is 1.46× slower and TF32 1.26× slower, and both use twice the memory. FP32 drove the GPU into its power cap at 90 °C.</li>
+  <li>FP16 brings nothing over BF16 on Ada. It is 4% slower, presumably because of casts at the FP32 boundaries.</li>
+  <li>Precision does not change success: every mode lies between 61.5% and 63.7%, with paired p = 0.35 to 1.0 against <code>native</code>.</li>
+</ul>
+<p>Our 63.5% is well below the roughly 87% average reported in the SmolVLA paper. The checkpoint revision, camera rename map and policy settings all match its training configuration, so we recorded the measured number as the baseline rather than chase a setup bug. Section <a href="#chunking">5.3</a> shows that most of the gap comes from one setting of the released checkpoint.</p>
+
+<h2 id="method"><span class="num">4</span>Methodology</h2>
+
+<h3>A benchmark harness that keeps everything</h3>
+<p>Laptop GPUs throttle with temperature and power, so ad-hoc timing gives noisy, unrepeatable numbers. We built a small harness (<code>bench/</code>) that every experiment uses (D-012, D-016). Each run writes one JSON record with the git commit and a dirty flag, every package version, the driver and kernel, the run parameters, every raw latency sample with p50/p95/p99, task success with its 95% Wilson interval and per-episode outcomes. A background [[NVML|NVIDIA Management Library: the driver interface that reports GPU power, temperature, clocks and memory (what nvidia-smi uses).]] thread adds GPU telemetry sampled every 50 ms: power, temperature, clocks, utilization and clock-limit reasons. It also rejects the impossible 590 W power readings this laptop sometimes reports.</p>
+<!--N--><div class="explain why"><p>A laptop GPU slows itself down when it gets hot or hits its power limit, so the same test can give different times on different days. Instead of trusting a single stopwatch reading, every run saves a complete "lab notebook" entry: what code ran, on which software versions, how hot the chip was, and every individual timing. Anyone can recheck any number in this report against its entry.</p></div><!--/N-->
+<figure data-fig="diag_harness" class="wide"><figcaption>From workload to chart. Every number and chart in this report is generated from a committed record by a script. The charts are built by <code>report/build_figures.py</code>, which reads the records directly.</figcaption></figure>
+
+<h3>Two latency measures</h3>
+<p>The headline number is <b>in-loop latency</b>: the wrapper times every chunk inference during the 400 evaluation episodes, with a CUDA synchronize before and after, and drops the first three as warm-up. That gives 1,930 to 7,840 samples per run, depending on how often the policy re-plans. As a cross-check, a <b>microbenchmark</b> replays the first real observation 100 times after 10 warm-up calls. The two differ by 2 to 5% in either direction (the GPU idles for about a second between chunks in the loop, but not in the microbenchmark), so we compare configurations within one measure, never across measures.</p>
+
+<h3>Paired statistics for success</h3>
+<p>Every configuration runs the same 400 episodes with the same [[seeds|A number that fixes the random start of an episode (object positions, noise), so every configuration faces exactly the same scenes.]], so we compare success <b>episode by episode</b> instead of comparing two independent confidence intervals. Only discordant episodes carry information: those that one configuration solved and the other did not. The exact two-sided [[McNemar test|A statistical test for paired yes/no outcomes. It asks whether the cases where only A succeeded and the cases where only B succeeded could plausibly be a fair coin split.]] asks whether those split like a fair coin (D-026).</p>
+<figure data-fig="diag_protocol" class="wide"><figcaption>The evaluation protocol. Each configuration runs 4 suites × 10 tasks × 10 seeds. Pairing by episode turns a weak comparison of overlapping intervals into a sensitive test. For example, executing 25 instead of 50 actions lost 21 episodes and gained 76 (p = 1.7 × 10⁻⁸).</figcaption></figure>
+<p>We state the test's limit openly. With the 50 to 60 discordant episodes typical here, only differences of roughly 6 points or more are reliably detected. "No significant change" therefore means "no change larger than about 6 points", which is why we did not adopt INT8 as the working configuration on success alone (Section <a href="#quant">5.5</a>).</p>
+<!--N--><div class="explain"><p>Why pair episodes? Suppose two versions of the robot each succeed 300 times out of 400. That could mean they solved exactly the same 300 episodes, or very different ones. Comparing the same episodes one by one shows which changes are real. If version B wins 76 episodes that A lost and loses only 21 that A won, that is far too lopsided to be luck: the chance is less than 2 in 100 million. That chance is the <b>p-value</b>. Below 0.05 we call a difference significant.</p><p>A <b>95% confidence interval</b> is the range in which the true success rate probably lies given only 400 tries: for 63.5% it is about 59% to 68%.</p></div><!--/N-->
+
+<h2 id="approaches"><span class="num">5</span>Approaches attempted</h2>
+<p>We applied optimizations one at a time, cheapest first, each on top of the previous working configuration. Each got its own full 400-episode run and its own record. The levers fall into four groups: do less work, launch less, use cheaper arithmetic, and reuse work.</p>
+<figure data-fig="diag_roadmap" class="wide"><figcaption>Every optimization we tried, grouped by the kind of saving it targets. Filled: in the working configuration. Dashed: measured and kept as a Pareto point. Grey: measured or analysed and ruled out.</figcaption></figure>
+
+<h3 id="profile">5.1 First, where does the time go?</h3>
+<p>Before optimizing we profiled one chunk. Two facts shaped everything that followed. First, latency is linear in the number of denoising steps: across the step sweep, in-loop latency fits <b>41 ms fixed + 10.2 ms per step</b> (residuals under 1 ms). The fixed part is the vision tower and the VLM prefix. Second, once compiled, the chunk is dominated by the vision tower: about 24 ms for two images, against 7 ms for the VLM prefix and 2.7 ms per denoising step (<a class="figref" data-fig="breakdown"></a>).</p>
+<figure data-fig="breakdown" class="wide"><figcaption>Approximate stage breakdown of one chunk (microbenchmark), from GPU profiles with synthetic inputs of the real shapes. After compilation the vision tower is more than half of the chunk; TensorRT INT8 halves it.</figcaption></figure>
+<p>A roofline view explains why the stages behave so differently. For a linear layer, [[arithmetic intensity|Calculations done per byte of data moved. High values are limited by maths speed, low values by memory speed.]] (FLOPs per byte moved) grows with the number of tokens, because the weights are read once and reused for every token. With the measured roofs, the ridge point of this GPU is 22.4 TFLOPS ÷ 172 GB/s ≈ 130 FLOP/B. The vision tower's 1,024 tokens per image put it far into the compute-bound region, the VLM prefix's 177 tokens sit near the ridge, and the action expert's 50 tokens fall on the bandwidth slope. The measured vision tower reaches 18.6 TFLOPS in TensorRT BF16 (212 GFLOP per image in 11.4 ms) and 17.7 TFLOPS in compiled PyTorch: 79–83% of the measured roof. No BF16 compiler has much left to gain there.</p>
+<figure data-fig="roofline" class="wide"><figcaption>Roofline of the RTX 4050 at its 60 W cap, with SmolVLA's three stages placed by the arithmetic intensity of their MLP GEMMs. The measured INT8 GEMM speed-ups (D-032) follow the same order: large where the stage is compute-bound, below 1 where it is not.</figcaption></figure>
+<!--N--><div class="explain"><p>A <b>roofline</b> is a one-picture summary of a chip's two speed limits. The sloped part of the roof is the memory limit: work that does little maths per byte of data (low "arithmetic intensity") is stuck waiting for data. The flat part is the maths limit. Each stage of the model sits somewhere along the horizontal axis. The vision tower does lots of maths per byte, so only faster maths (lower precision) can speed it up. The action expert does little maths per byte, so faster maths won't help it.</p></div><!--/N-->
+
+<h3 id="flow">5.2 Fewer denoising steps</h3>
+<p>SmolVLA's action expert uses [[flow matching|A way of generating outputs by starting from random noise and repeatedly nudging it toward a realistic sample, following a learned "velocity" field.]]: it predicts a velocity field and integrates it from noise to an action chunk with [[Euler steps|The simplest way to follow a velocity field: take the current point, add velocity × step size, repeat.]]. The checkpoint uses 10 steps. Each step is one full pass of the action expert, so the step count is the cheapest lever available. lerobot exposes it as a config field, which we override from the command line (<code>--policy-override num_steps=N</code>).</p>
+<figure data-fig="diag_flow" class="wide"><figcaption>Flow-matching inference with 10 steps (baseline) and 3 steps (working configuration). The cached prefix is shared by every step.</figcaption></figure>
+<figure data-fig="steps" class="wide"><figcaption>Latency is linear in the number of steps on both machines; success does not move. RTX: eager PyTorch; Mac: compiled MLX.</figcaption></figure>
+<p>We ran 10, 5, 3 and 2 steps. Success was 63.5%, 64.5%, 63.0% and 62.0%, and no step count differed significantly from the baseline (paired p = 0.71, 0.89 and 0.52). Latency fell to 91.3, 70.4 and 61.7 ms. About 85% of episodes had the same outcome as the baseline, and the rest split evenly. Below 3 steps each step saves only about 9 ms while the fixed prefix becomes most of the chunk. Since quantization and TensorRT would later add their own accuracy risk, we kept a margin and adopted <b>3 steps: 70.4 ms, 2.03× the baseline</b> (D-025).</p>
+<!--N--><div class="explain"><p>The action expert starts from random scribbles and cleans them up into a smooth plan, a little at a time. Each clean-up pass is a "denoising step". The model was trained with 10 small passes, but three bigger passes turned out to give equally good plans for these tasks, at less than half the cost.</p></div><!--/N-->
+
+<h3 id="chunking">5.3 Fewer executed actions per chunk</h3>
+<p>The checkpoint predicts 50 actions per chunk and, by default, executes all 50, 2.5 seconds of motion at 20 Hz, before looking at the cameras again. lerobot's own Pi0.5 reproduction executes fewer, so we tested 25 and 10 (<code>n_action_steps</code>), on top of 3 denoising steps.</p>
+<figure data-fig="diag_chunking" class="wide"><figcaption>Synchronous action chunking. Executing fewer actions before re-planning means acting on fresher camera frames, at the cost of more inferences per episode. The per-chunk latency does not change.</figcaption></figure>
+<figure data-fig="action_steps" class="wide"><figcaption>Success rises steeply from 50 to 25 executed actions and then levels off. Per-chunk latency is unchanged, but the number of chunk inferences per evaluation grows 1.7× (25) and 4× (10).</figcaption></figure>
+<p>This was the <b>first significant change in Phase 1</b>. Re-planning every 25 actions raised success from 63.0% to <b>76.8%</b> (21 episodes lost, 76 gained, p = 1.7 × 10⁻⁸). Every suite improved, most of all long-horizon <code>libero_10</code> (49 → 68%) and <code>libero_goal</code> (72 → 86%). Ten actions reached 80.8%, but its gain over 25 was not significant on the RTX (p = 0.064), and it costs 2.3× more inferences. With synchronous chunking, inference then blocks about 13% of wall time instead of 5%. We chose 25 (D-028). The Mac later reproduced the 50 → 25 gain and found 10 significantly better than 25 (p = 0.0011), which strengthens the case for 10 once inference can overlap execution.</p>
+<p>This also explains most of the gap to the paper's success rate. The checkpoint's default of 2.5 seconds of open-loop motion, not our setup, was the main cause of its low baseline score.</p>
+<!--N--><div class="explain why"><p>This step improved the robot's skill without making the computer any faster. It's like driving while glancing at the road only every few seconds: glance twice as often and you crash less. Engineers often look for speed in the hardware first, but here the biggest single win came from a setting.</p></div><!--/N-->
+
+<h3 id="compile">5.4 <code>torch.compile</code> and CUDA graphs</h3>
+<p>Eager PyTorch launches one GPU kernel per operation, with Python dispatch in between. [[torch.compile|PyTorch's just-in-time compiler. It traces Python code into a graph and generates fused GPU kernels for it.]] traces the code into a graph, and Inductor generates fused kernels for it. Its <code>reduce-overhead</code> mode also records the kernel sequence as a [[CUDA graph|A recorded sequence of GPU kernel launches that can be replayed with a single launch, removing per-kernel CPU overhead.]] and replays it with one launch. We compile the whole inference path, <code>sample_actions</code> (vision, prefix, KV cache and the denoising loop), through a wrapper hook. The hook applies after our precision conversion, so later quantization steps compose with it (D-029).</p>
+<figure data-fig="diag_compile" class="wide"><figcaption>What compilation changes: fewer, fused kernels, and with CUDA graphs a single launch per chunk. The one graph break, and its fix, are shown at the bottom.</figcaption></figure>
+<p><b>The graph break.</b> lerobot's own compile option left the vision embeddings running eagerly. Transformers' <code>SmolVLMVisionEmbeddings</code> sets position ids by boolean-mask indexing. That calls <code>nonzero</code>, whose output shape depends on the data, so dynamo had to stop tracing. lerobot always passes an all-ones patch mask, so we replace the function with a <code>torch.where</code> formulation that gives the same values with a static shape. The whole path then compiles as <b>one graph with zero breaks</b>, which is what lets a single CUDA graph cover the chunk.</p>
+<figure data-fig="compile_modes"><figcaption>All compile modes land within 1.5 ms of each other (scratch latency-only sweep). CUDA graphs save only about 1 ms over <code>default</code>, so after fusion the chunk is bound by GPU work, not by kernel launches.</figcaption></figure>
+<p>On the full 400 episodes, <code>reduce-overhead</code> cut the chunk from 72.9 to <b>43.1 ms in the loop (1.69×)</b>, with success unchanged at 76.0% (26 lost, 23 gained, p = 0.78). The tail tightened too: p99 is now 1.0 ms above p50, against 4.1 ms eager. Memory stayed at 925 MiB. A cold compile takes about 46 s on the first chunk and about 7 s with a warm Inductor cache; the warm-up discards it. This configuration, <b>3 steps, 25 actions, <code>torch.compile</code> (reduce-overhead), BF16</b>, became the working configuration: 3.31× faster than the baseline and 12.5 points more successful (23 lost, 73 gained, p = 3.1 × 10⁻⁷).</p>
+<figure data-fig="latency_dist" class="wide"><figcaption>In-loop latency distributions on a log scale. Every optimization narrows the distribution; the compiled configurations have p99 within about 1 ms of p50.</figcaption></figure>
+<!--N--><div class="explain"><p>A <b>kernel</b> is one small program the GPU runs, such as "multiply these two grids" or "add these numbers". Plain PyTorch sends the GPU thousands of tiny kernels one at a time, and the CPU spends time dispatching each one. The <b>compiler</b> merges neighbouring kernels ("fusion"), so data stays on the chip instead of making round trips to memory. A <b>CUDA graph</b> records the whole sequence once and replays it with one command.</p><p>A <b>graph break</b> is a spot the compiler can't see through. Here, one line of the image code produced an output whose size depended on the data. Rewriting that line removed the only obstacle.</p></div><!--/N-->
+
+<h3 id="quant">5.5 INT8 quantization (W8A8)</h3>
+<p>After compilation, the chunk runs on GPU kernel time (38.3 ms of a 39.1 ms chunk in the profile), mostly BF16 GEMMs (about 75%) and attention (15%). The only way to go faster is to do the arithmetic more cheaply. Weight-only INT8 would save memory traffic but not compute. What helps is INT8 tensor-core math for both operands. We benchmarked compiled dynamic W8A8 GEMMs at the model's shapes first: 1.77–1.84× on the vision MLP, 1.48× on the vision attention projections, 1.33–1.39× on the VLM prefix, and 0.91× (slower) on the 50-token action expert. That pattern matches the roofline in <a class="figref" data-fig="roofline"></a>.</p>
+<p>We wrote our own <code>Int8Linear</code> module rather than add torchao, whose compatibility with torch 2.14 was unverified (D-032). It quantizes weights symmetrically per output channel offline, quantizes activations per token at run time, multiplies with <code>torch._int_mm</code> into INT32 and rescales to the input dtype. It replaces 185 linears (72 in the vision tower, 1 in the connector, 112 in the VLM) and leaves the action expert in BF16.</p>
+<figure data-fig="diag_quant" class="wide"><figcaption>Left: dynamic W8A8 as implemented in <code>vla/quantize.py</code>. Right: why static per-tensor INT8, as TensorRT uses it, needs SmoothQuant. A few outlier channels would otherwise set the scale for everyone.</figcaption></figure>
+<p>W8A8 ran at <b>30.7 ms (1.40× the compiled BF16 configuration)</b> with 74.0% success (28 lost, 20 gained, p = 0.31), and its steady-state memory fell from 922 to 672 MiB. Numerically, its error against an FP32 reference is 4.4–6.4× that of BF16 at every stage. Its executed actions differ by up to 0.072, against 0.018 for BF16. The most sensitive layers are the vision MLP <code>fc2</code>, the VLM <code>down_proj</code> and the VLM q/k/v projections. Because the 2-point drop lies inside what the paired test cannot detect, and the action error is about 6× BF16's, <b>we kept compiled BF16 as the working configuration and recorded W8A8 as a Pareto point</b>.</p>
+<!--N--><div class="explain"><p><b>Quantization</b> means storing numbers with fewer bits. INT8 uses whole numbers from −127 to 127, so every value is rounded to one of 255 levels, scaled to fit. Multiplying 8-bit integers is roughly twice as fast as 16-bit floats on this GPU, and takes half the memory, but the rounding adds small errors. <b>W8A8</b> means both the weights (W) and the activations, the numbers flowing between layers (A), are 8-bit.</p></div><!--/N-->
+
+<h3 id="tensorrt">5.6 TensorRT export of the vision tower</h3>
+<p>[[TensorRT|NVIDIA's inference compiler. It turns a model into an optimized, GPU-specific engine with fused kernels and chosen precisions.]] is NVIDIA's inference compiler. Since the vision tower dominates the compiled chunk, we exported the vision tower and connector, and tried three precisions:</p>
+<ul>
+  <li><b>BF16 TensorRT gains little:</b> 11.4 ms per image against 12.0 ms for compiled PyTorch in the prototype, because both are already near the BF16 roof. Run end to end over the 400 episodes, it reached 39.6 ms per chunk (1.09×) at 74.75% (29 lost, 24 gained, p = 0.58).</li>
+  <li><b>FP8 (E4M3) is accuracy-limited:</b> 7.1 ms per image, but 5.8–6.7% image-feature error under every scaling we tried (per-tensor, per-token, smoothed). With 3 mantissa bits, it lacks precision, not range.</li>
+  <li><b>INT8 needs SmoothQuant.</b> TensorRT uses static per-tensor activation scales. Without smoothing they gave 14% image-feature error on real LIBERO images, against 4.0% for W8A8's per-token scales. [[SmoothQuant|A transform that divides each activation channel by a factor s and multiplies the matching weight row by s, so outlier channels shrink while the product stays the same.]] with α = 0.9 brought it to 4.5%, and keeping all 12 MLP <code>fc2</code> layers in BF16 brought it to 2.8%.</li>
+</ul>
+<p>The pipeline is ours end to end (D-035). We export with the legacy [[ONNX|A standard file format for neural networks that tools like TensorRT can read.]] exporter, because the dynamo exporter needs <code>onnxscript</code> and the legacy one fails on BF16 SDPA, so we export with eager attention. The export is bit-identical to <code>embed_image</code>. Graph surgery then inserts the SmoothQuant scaling, INT8 quantize/dequantize nodes and per-channel INT8 weights before every MatMul. TensorRT builds a strongly typed engine with its Python API, cached by the hash of the ONNX bytes. Calibration uses 638 images captured from seed-0 LIBERO rollouts, disjoint from the evaluation seeds, and we validate on 646 held-out images from seed 2000. At run time the engine is a <code>torch.library</code> custom op on PyTorch's current stream, so <code>torch.compile</code> still sees one graph and captures the TensorRT launch inside its CUDA graph.</p>
+<figure data-fig="diag_trt" class="wide"><figcaption>The TensorRT INT8 path: export, SmoothQuant and Q/DQ graph surgery, a strongly typed engine, and a custom op that keeps the compiled graph whole.</figcaption></figure>
+<figure data-fig="quantization" class="wide"><figcaption>Left: per-image latency and image-feature error of every vision-tower variant. Right: end-to-end chunk latency against the commanded end-effector drift from an FP32 policy over the 25 executed actions, on 323 held-out observations (mean, whisker to p95); marker size grows with success. The grey band is the drift of the checkpoint's own eager BF16.</figcaption></figure>
+<p>End to end, <b>TensorRT INT8 reached 27.8 ms per chunk at 77.5% success</b> (17 lost, 23 gained, p = 0.43 against compiled BF16): 1.55× the working configuration and 5.1× the baseline. It beats W8A8 on every axis we measured: faster (27.8 vs 30.7 ms), lower action error (3.38 vs 4.35%), less drift (8.0 vs 14.0 mm per chunk) and 3.5 points more successful (p = 0.059). The <code>fc2</code>-in-BF16 variant scored 75.75% at 32.0 ms with the lowest INT8 action error (2.19%). PyTorch's steady-state peak memory drops from 922 to 718 MiB because the PyTorch tower moves to the CPU; the engine itself adds 106 MiB plus 11 MiB of scratch. The BF16 engine is 193 MiB with 18 MiB of scratch, so TensorRT BF16 saves no memory (929 MiB). It is dominated by the <code>fc2</code>-in-BF16 engine on latency, success and memory. Following the same reasoning as for W8A8, the team kept compiled BF16 as the working configuration, and both INT8 engines are Pareto points.</p>
+<h4>Motor-command drift</h4>
+<p>Success over 400 episodes cannot see differences under about 6 points, so it cannot tell these variants apart. To measure what the cheaper arithmetic does to the robot's commands, we replayed 323 preprocessed observations from held-out rollouts (seed 2000) through every variant and an FP32 policy, with identical flow-matching noise (D-038). LIBERO's <code>OSC_POSE</code> controller turns each action unit into at most 5 cm and 0.5 rad per 50 ms step, so the summed difference over the 25 executed actions is a physical quantity: how far the commanded end-effector setpoint has moved away from FP32's by the time the chunk is re-planned.</p>
+{{table:drift}}
+<p>Both BF16 variants stay at the checkpoint's own eager-BF16 floor (about 2 mm per chunk, 0.2°). TensorRT INT8 drifts 2.3× (<code>fc2</code> in BF16) to 3.4× as far as the floor, and W8A8, which also quantizes the VLM, 5.9×, with a worst chunk of 80 mm. Re-planning every 1.25 s corrects the offset, which is why success does not move. On a real arm, or with longer open-loop horizons, this is the price of the INT8 points. The drift is the commanded setpoint, not the achieved motion, and it ranks the variants exactly as the image-feature error does.</p>
+<!--N--><div class="explain"><p><b>Drift</b> here means: give the fast version and the high-precision reference version exactly the same camera images and the same random starting point, and compare where each one tells the robot hand to go. After the 25 moves of one plan, the INT8 version's target is on average 8 mm away from the reference's; the BF16 versions differ by about 2 mm, the same as the original model differs from itself in higher precision. The robot re-plans before the error grows, so the task still succeeds.</p></div><!--/N-->
+<!--N--><div class="explain"><p><b>ONNX</b> is a standard file format for neural networks, a common language that tools like TensorRT can read. <b>Calibration</b> means running real example images through the model to see what range of numbers each layer produces, so the INT8 scales fit real data. We calibrated on one set of simulated episodes and tested on a different set, so the scales were not tuned to the test.</p><p><b>SmoothQuant</b>, in one sentence: a few channels carry huge values that would force a coarse scale on everyone, so we shrink those channels and grow the matching weights by the same factor. The maths result is unchanged, but the numbers become much easier to round.</p></div><!--/N-->
+
+<h3 id="prefix">5.7 Prefix caching</h3>
+<p>The plan listed prefix caching as a step to implement. When we read lerobot's inference code, we found it already in place: <code>sample_actions</code> runs the 177-token prefix through the VLM once per chunk, keeps every layer's post-RoPE keys and values in a cache, and lets each denoising step attend to them. Every record since the baseline uses it. We measured what it is worth, and what else could be cached, with an ablation (D-036).</p>
+<figure data-fig="diag_kvcache" class="wide"><figcaption>SmolVLA's attention mask. Image and language tokens attend to each other in both directions; the state token is causal; action tokens attend to the whole prefix. The prefix block (green outline) is computed once per chunk and cached.</figcaption></figure>
+<figure data-fig="prefix_cache"><figcaption>Prefix-cache ablation at 3 denoising steps: lerobot's cache, the prefix recomputed at every step, and the cache with the expert's cross-attention K/V projections hoisted out of the loop.</figcaption></figure>
+<ul>
+  <li><b>The cache is worth 10.0 ms per chunk compiled (1.25×)</b> and 7.1 ms eager. Without it, each step after the first reruns the 177-token prefix.</li>
+  <li><b>Nothing can be cached across chunks.</b> Image and language tokens attend to each other bidirectionally, so every prefix K/V depends on the current camera frames. A cross-chunk cache would need retraining with a causal image-then-language mask.</li>
+  <li><b>One in-chunk redundancy was left.</b> In the 8 cross-attention layers the expert re-projects the same cached K/V at every step. Hoisting that out of the loop is bit-identical but saves only 0.35 ms (0.9%). Since it couldn't change success, the team recorded the step as done with no change to inference.</li>
+</ul>
+<!--N--><div class="explain analogy"><p>Within one planning round, the robot's view of the scene doesn't change, so the language model's reading of it can be done once and reused for all three refinement passes. That reuse is the cache, and it saves a quarter of the time. Across rounds, the camera picture changes. Because every word in the instruction is read "in light of" the picture, nothing can be carried over from the previous round.</p></div><!--/N-->
+<p>We also noticed that the checkpoint pads the language to 48 tokens: 28 of the 177 prefix tokens are padding for a typical LIBERO prompt. Trimming them is not prefix caching and was not measured; we list it as future work.</p>
+
+<h3 id="mlx">5.8 Porting to MLX on the M4 Pro</h3>
+<p>The second platform has no CUDA. PyTorch's MPS backend ran the baseline at 206.5 ms per chunk (64.0% success). Apple's MLX framework is faster, but mlx-vlm has no SmolVLA action expert, so we reimplemented the network in MLX (D-030): the vision tower, connector, 16-layer VLM prefix with its K/V cache, action expert and Euler loop, with parameter names that mirror the checkpoint so weights load strictly. lerobot keeps the pre-processing, tokenization, noise sampling (the same torch RNG stream as the CUDA runs) and post-processing.</p>
+<figure data-fig="diag_mlx" class="wide"><figcaption>The MLX backend replaces only the network; everything that defines the evaluation stays in lerobot. A teacher-forced parity test checks every stage against an FP32 reference.</figcaption></figure>
+<p>Getting identical numerics took details that are easy to miss. lerobot's RoPE uses wavelength 10,000, not the config's 100,000. Image features are scaled by a BF16-rounded √960. The timestep is rounded to FP32 before the FP64 sinusoid. Most subtle, PyTorch evaluates GELU, SiLU and LayerNorm on BF16 tensors in FP32 and rounds once, while MLX rounds after each primitive; until we matched that, the vision MLP's error was 1.4× PyTorch's. Closed-loop actions are not a valid parity test: even lerobot's own BF16 runs on CPU and MPS end 10% apart on random inputs. So the parity test uses teacher forcing, evaluating every backend at the same intermediate state. MLX stays within 1.3× of PyTorch-native's own error at every stage.</p>
+<p>Three changes then made the MLX graph faster, and all were bit-identical to eager: hoisting the cross-attention K/V projections out of the loop, and <code>mx.compile</code> on the expert step and on the vision tower and VLM prefix. The full 400-episode run reproduced <b>259/400 with identical per-task counts</b>, at 159.5 ms (1.29× MPS), with peak memory down from 2,000 to 1,433 MiB. The algorithmic levers carried over: 3 steps with 25 actions gave 74.25% at 113.5 ms, and 3 steps with 10 actions <b>81.25% at 113.1 ms</b>, the best success of the project.</p>
+<figure data-fig="machines" class="wide"><figcaption>Left: the Mac's path from PyTorch MPS to compiled MLX with the algorithmic levers. Right: identical configurations on both machines. Success never differs significantly (paired p from 0.22 to 0.88).</figcaption></figure>
+<p>The Mac's vision tower runs at the M4 Pro GPU's measured matmul rate (about 5.4 against 5.3 TFLOPS), and 8- and 4-bit weight quantization made it 7–10% <i>slower</i> because of dequantization overhead on compute-bound work. Compiled MLX is 1.12× slower than eager PyTorch on the RTX at 10 steps and 1.55–1.73× slower at the 3-step configurations, where the vision tower dominates. The compiled RTX working configuration is 2.6× faster than the matching MLX run.</p>
+<!--N--><div class="explain"><p><b>MLX</b> is Apple's equivalent of PyTorch, designed for Apple chips where the CPU and GPU share one pool of memory ("unified memory"). <b>Porting</b> means rewriting the network in that framework. The hard part was not speed but sameness: tiny differences in when numbers get rounded can add up, so we checked every stage against a high-precision reference.</p></div><!--/N-->
+
+<h3 id="ruled-out">5.9 What we ruled out, and why</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Option</th><th>Outcome</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>FP16 instead of BF16</td><td>4% slower, 52 MiB more, same success</td><td>D-022, baseline records</td></tr>
+<tr><td>lerobot's built-in <code>compile_model</code></td><td>Compiles before our hooks and keeps the vision graph break</td><td>D-029</td></tr>
+<tr><td><code>max-autotune</code> compile modes</td><td>No faster; 67–96 s cold compile</td><td>D-029</td></tr>
+<tr><td>Quantizing the action expert</td><td>INT8 GEMMs 0.91× at 50 tokens</td><td>D-032</td></tr>
+<tr><td>BF16 TensorRT for the vision tower</td><td>About 4% faster per image (already at the roofline); 1.09× end to end at 74.75%, dominated by INT8 with <code>fc2</code> in BF16</td><td>D-035</td></tr>
+<tr><td>FP8 (E4M3) vision tower</td><td>5.8–6.7% feature error with any scaling</td><td>D-035</td></tr>
+<tr><td><code>torch-tensorrt</code></td><td>Its 2.14 release pulls the CUDA 13 TensorRT next to our cu12 stack</td><td>D-035</td></tr>
+<tr><td>Cross-chunk prefix cache</td><td>Impossible: bidirectional image–language attention</td><td>D-036</td></tr>
+<tr><td>4-bit quantization</td><td>Memory saver; at under 1 GB of 6 GB, memory is not the constraint. On MLX, quantized matmuls were slower</td><td>plan.md, progress log</td></tr>
+<tr><td>Asynchronous chunking</td><td>Hides latency rather than reducing it; 43 ms is 3.4% of the 1.25 s budget of a 25-action chunk</td><td>plan.md, D-028</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="analysis"><span class="num">6</span>Performance analysis</h2>
+<p><a class="figref" data-fig="waterfall"></a> shows the path on the RTX, step by step. <a class="figref" data-fig="pareto_latency"></a> is the Phase 1 deliverable, a [[Pareto chart|A chart of options on two competing measures; the frontier joins the options that no other option beats on both.]]: success against latency for every configuration on both machines. The table below lists every configuration with its pre- and post-optimization numbers, and every row is one pair of committed records.</p>
+<figure data-fig="waterfall" class="wide"><figcaption>Pre- and post-optimization latency and success on the RTX 4050. Each bar is a full 400-episode run; the hatched bars each add one change to the working configuration.</figcaption></figure>
+<figure data-fig="pareto_latency" class="wide"><figcaption>The Pareto frontier of success against latency. On the RTX, nothing is both faster and more successful than TensorRT INT8 (27.8 ms, 77.5%) or 3 steps with 10 actions (73.1 ms, 80.8%). On the Mac, 3 steps with 10 actions (113.1 ms, 81.25%) dominates every other point. The shaded band marks chunks that fit within one 20 Hz control tick.</figcaption></figure>
+<figure data-fig="pareto_memory" class="wide"><figcaption>Success against steady-state peak memory. Every configuration uses less than a third of the RTX's 6 GB; INT8 lowers memory, while the step and action-count levers leave it unchanged.</figcaption></figure>
+
+{{table:results}}
+
+<h3>Statistical view of every step</h3>
+<figure data-fig="paired" class="wide"><figcaption>Every comparison as a paired test on the same 400 episodes. Only the action-count change, and the combinations that include it, moved success significantly. Every speed optimization left success statistically unchanged, and the two machines agree at every matched configuration.</figcaption></figure>
+<figure data-fig="suites" class="wide"><figcaption>Success per LIBERO suite. The action-count change lifted every suite, most of all the long-horizon <code>libero_10</code>. One <code>libero_spatial</code> task (task 5) scored 0/10 in every configuration, which points to a checkpoint weakness rather than noise.</figcaption></figure>
+
+<h3>What the numbers say about the hardware</h3>
+<ul>
+  <li><b>Inference is not the bottleneck of evaluation, but it is the bottleneck of control rate.</b> In the working configuration the GPU averages only 21 W and 15% utilization over the whole evaluation, because MuJoCo stepping and rendering on the CPU take most of each 4.6 s episode. The latency that matters is the policy's reaction time: at 43.1 ms, the RTX could re-plan at every 50 ms control tick; at 113 ms, the M4 Pro could not.</li>
+  <li><b>The binding constraint is power-limited compute, not memory.</b> No configuration used more than 1.8 GB of the 6 GB, and the best ones use under 1 GB. Heavy kernels hit the 60 W cap, so the 22.4 TFLOPS roof is itself power-limited.</li>
+  <li><b>Thermal state moves latency by up to about 10%.</b> The same 3-step microbenchmark measured 63.8 to 70.1 ms on one driver between 58 and 76 °C. Comparisons across the 570 → 580 driver change are therefore valid within about 5%, and every record carries its telemetry so the context is visible (D-034).</li>
+</ul>
+<!--N--><div class="explain"><p>A <b>Pareto frontier</b> is the set of "no-regret" options. A configuration is on the frontier if no other configuration is both faster and more successful. Points below or to the right of the frontier are beaten on both counts. Which frontier point to deploy depends on what you value more, speed or success, and that choice is a judgement call, not a calculation.</p></div><!--/N-->
+
+<h2 id="results"><span class="num">7</span>Results and observations</h2>
+
+<h3>Improvements</h3>
+<ul>
+  <li><b>Working configuration:</b> 142.6 → 43.1 ms per chunk in the loop (3.31×), p99 158.3 → 44.1 ms (3.59×), success 63.5% → 76.0% (p = 3.1 × 10⁻⁷), memory unchanged at about 925 MiB.</li>
+  <li><b>Fastest point:</b> TensorRT INT8 vision tower, 27.8 ms (5.1×) at 77.5%, 836 MiB including the engine, with 8.0 mm of commanded end-effector drift per chunk against 1.7 mm for the working configuration.</li>
+  <li><b>Most successful point:</b> 3 steps with 10 actions: 80.8% on the RTX (73.1 ms, eager) and 81.25% on the Mac (113.1 ms).</li>
+  <li><b>Mac:</b> PyTorch MPS 206.5 ms → compiled MLX 159.5 ms at the same configuration (1.29×), and 113.5 ms with 3 steps and 25 actions (1.82×), with success matching the RTX.</li>
+</ul>
+
+<h3>Challenges encountered</h3>
+<ul>
+  <li><b>A GPU driver deadlock at boot.</b> Once Secure Boot stopped blocking the NVIDIA module, about 26 of 32 boots hung: <code>nv_drm_load</code> blocked on an internal lock while holding the DRM lock, and the display stack waited behind it. Our first diagnosis, which blamed the Intel <code>xe</code> driver (D-015), was wrong: the boots that worked were luck. Reading 141 boot logs found the real cause. Ubuntu's signed driver 580 with <code>nvidia-drm.modeset=0</code> fixed it (D-034). The lesson: a fix that "works" on a random failure is not evidence until the failure rate is measured.</li>
+  <li><b>Version constraints.</b> Driver 570 capped CUDA at 12.8, which pinned torch 2.14.1+cu126 and <code>tensorrt-cu12</code>. LIBERO requires MuJoCo below 3.9, and lerobot needs Python 3.12. We resolved all of it in one conda environment with the CUDA 12.6 toolkit inside it (D-006 to D-009, D-019).</li>
+  <li><b>Evaluation plumbing.</b> LIBERO prompts on stdin on first import, which fails under scripts (D-024). The checkpoint needs a camera rename map (D-021), and its mixed precision broke naive casting (D-022).</li>
+  <li><b>Compiler and exporter fragility.</b> A data-dependent shape in transformers broke the graph (D-029). The ONNX exporters either needed a missing dependency or failed on BF16 attention (D-035). Both fixes depend on library internals and are guarded by checks (<code>metrics.compile.graph_breaks</code> must stay 0).</li>
+  <li><b>Accuracy of static INT8.</b> Per-tensor scales gave 14% feature error until SmoothQuant. FP8 never got below about 6%.</li>
+  <li><b>Statistical power.</b> 400 episodes detect only differences of about 6 points, so "no significant change" had to be reported with that caveat, and it shaped the decision not to adopt INT8.</li>
+  <li><b>Cross-platform numerics.</b> Matching PyTorch's rounding order in MLX took several passes. Closed-loop comparison was misleading, and the parity test had to use teacher forcing.</li>
+  <li><b>Two machines working in parallel.</b> Long benchmarks ran on both machines at once and edited the same documents. Decision IDs collided twice, and we settled on per-machine branches merged into a common <code>main</code> (D-031).</li>
+</ul>
+
+<!--N--><div class="explain"><p>The hardest problem wasn't AI at all: the laptop froze at startup on most boots once the NVIDIA graphics driver was allowed to load. Two drivers ended up waiting for each other forever (a "deadlock"). Our first fix seemed to work, but only by luck, because the freeze was random. Counting failures across 141 recorded boots found the real cause. The same discipline (count, don't guess) runs through the whole project.</p></div><!--/N-->
+<h3>Key findings</h3>
+<ol>
+  <li><b>Algorithmic levers came first.</b> Fewer denoising steps (2.03×) and re-planning more often (+13.8 points) together beat every kernel-level change, and only the latter moved success.</li>
+  <li><b>Compilation is the best general-purpose speed-up.</b> It gave 1.69× with zero accuracy cost, and it tightened the latency tail, which matters for control.</li>
+  <li><b>After compilation the model is compute-bound, so only cheaper arithmetic helps, and only in compute-bound stages.</b> The roofline predicted the INT8 speed-up pattern exactly: large in the vision tower, smaller in the prefix, negative in the expert.</li>
+  <li><b>Low precision costs accuracy that success rates hide.</b> INT8 kept success statistically unchanged, but with 4 to 8× the action error of compiled BF16 and 2.3 to 5.9× the end-effector drift of the checkpoint's own BF16. Measuring numerical error directly, in the controller's units, was necessary to make an informed choice.</li>
+  <li><b>Paired testing changes conclusions.</b> Overlapping 95% intervals would have hidden the action-count effect at 10 actions; pairing exposed it on the Mac (p = 0.0011).</li>
+  <li><b>The optimizations are portable.</b> Every algorithmic finding reproduced on MLX, and success matched across machines at every paired configuration.</li>
+</ol>
+
+<h2 id="conclusion"><span class="num">8</span>Conclusion</h2>
+<p>We set out to make a 450-million-parameter robot policy run in real time on a 6 GB, 60 W laptop GPU without losing task success. The working configuration produces a 50-action chunk in 43.1 ms, 3.3× faster than the checkpoint as released, and succeeds 12.5 points more often. The fastest configuration we measured, a calibrated TensorRT INT8 vision tower, reaches 27.8 ms, 5.1× faster, with no detectable loss of success. Both fit within a single 20 Hz control tick, which the baseline did not. On Apple silicon, our own MLX port matched the reference model's behaviour exactly and reached the project's highest success rate, 81.25%.</p>
+<p>The broader lesson is about order. We got the largest gains by first asking whether the work was necessary (denoising steps), then whether it was being used well (executed actions), then by removing overhead (compilation), and only then by making the remaining arithmetic cheaper (INT8, TensorRT), where a roofline told us in advance which stages could benefit. Measurement discipline made each step trustworthy: identical episodes, paired tests, thousands of in-loop samples and a record behind every number.</p>
+
+<!--N--><div class="explain"><p>In one sentence: the robot's "brain" now thinks more than three times faster on a modest laptop, and succeeds more often. The recipe that worked, in order, was: skip unnecessary work, re-plan more often, let a compiler organize the GPU's work, and only then use smaller numbers where the maths is the bottleneck.</p></div><!--/N-->
+<h3>Future work</h3>
+<figure data-fig="diag_future" class="wide"><figcaption>The full SixGig plan. This capstone delivers Phase 1 on both machines; the CUDA MPPI controller (Phase 2), the dual-machine integration with an MLX planner (Phase 3) and the perception pipeline (stretch) remain future work.</figcaption></figure>
+<ul>
+  <li><b>Phase 2: a CUDA MPPI controller</b> that samples thousands of 7-joint rollouts around the VLA's chunk and enforces joint limits and collisions, optimized with Nsight.</li>
+  <li><b>Phase 3: the dual-machine stack:</b> the simulator and an MLX VLM planner on the Mac, the optimized VLA and MPPI on the RTX, connected by ROS 2 over Zenoh on a wired LAN.</li>
+  <li><b>Asynchronous chunking with 10 actions</b>, compiled, to keep the higher success of frequent re-planning without blocking the robot.</li>
+  <li><b>Trim the 28 padded language tokens</b> (<code>pad_language_to=longest</code>), and re-evaluate TensorRT FP8 on hardware with better FP8 support.</li>
+</ul>
+
+<hr>
+
+<h2 id="reproduce"><span class="num">A</span>Appendix: reproducing the results</h2>
+<p>Everything runs from the repository root on the RTX laptop with the <code>sixgig</code> conda environment. A full 400-episode run takes 28 to 40 minutes. Commit before long runs so records are not marked dirty.</p>
+<pre><code><span class="c"># environment (once)</span>
+conda env create -f env/linux-64.yml &amp;&amp; conda activate sixgig
+python scripts/setup_libero.py
+python -m pytest bench/tests -q
+python -m bench.smoke                                   <span class="c"># Phase 0 hardware records</span>
+
+<span class="c"># baseline and precision modes</span>
+python -m vla.libero_eval --precision native            <span class="c"># also fp32, tf32, fp16</span>
+
+<span class="c"># algorithmic levers</span>
+python -m vla.libero_eval --precision native --policy-override num_steps=3
+python -m vla.libero_eval --precision native \
+    --policy-override num_steps=3 --policy-override n_action_steps=25
+
+<span class="c"># working configuration</span>
+python -m vla.libero_eval --precision native \
+    --policy-override num_steps=3 --policy-override n_action_steps=25 \
+    --compile reduce-overhead
+
+<span class="c"># Pareto points on top of it</span>
+python -m vla.libero_eval ... --quantize w8a8 --compile reduce-overhead
+python -m vla.trt_vision capture --seed 0 --out build/trt/images_seed0.pt
+python -m vla.trt_vision calibrate --images build/trt/images_seed0.pt
+python -m vla.libero_eval ... --trt-vision int8 --compile reduce-overhead   <span class="c"># also bf16, int8-fc2-bf16</span>
+
+<span class="c"># open-loop action drift against FP32 (held-out seed 2000)</span>
+python -m vla.action_drift capture --seed 2000 --out build/drift/obs_seed2000.pt
+python -m vla.action_drift measure --obs build/drift/obs_seed2000.pt
+
+<span class="c"># prefix-cache ablation</span>
+for v in cache nocache hoist; do
+    python -m vla.prefix_cache --variant $v --compile reduce-overhead
+done
+
+<span class="c"># Mac (M4 Pro)</span>
+python -m vla.libero_eval --backend mlx --precision native \
+    --policy-override num_steps=3 --policy-override n_action_steps=10
+python -m vla.mlx_parity --seed 0
+
+<span class="c"># analysis and this report</span>
+python scripts/summarize_results.py
+python scripts/compare_paired.py BASE.json VARIANT.json
+pip install -r report/requirements.txt                  <span class="c"># matplotlib, cairosvg, python-pptx</span>
+python report/build_figures.py &amp;&amp; python report/build_diagrams.py
+python report/build_report.py &amp;&amp; python report/build_slides.py</code></pre>
+<p>The full command reference is in <code>docs/commands.md</code>, every decision with its alternatives is in <code>docs/decisions.md</code>, and the dated log of every run is in <code>docs/progress.md</code>.</p>
+
+<h2 id="records"><span class="num">B</span>Appendix: record index</h2>
+<p>Each configuration in this report and the records behind it (relative to the repository root). Each chart lists its own records under "Data".</p>
+{{table:records}}
+
+<!--N-->
+<h2 id="glossary"><span class="num">C</span>Glossary for newcomers</h2>
+<dl class="glossary">
+  <dt>Action chunk</dt><dd>A batch of future robot motions predicted in one call. SmolVLA predicts 50; the robot executes some of them before asking again.</dd>
+  <dt>Action drift</dt><dd>How far a variant's commanded hand position moves away from a high-precision reference's over one executed chunk, given identical inputs. Measured in millimetres with the simulator's controller scaling.</dd>
+  <dt>Activation</dt><dd>The numbers flowing between layers of a network while it runs, as opposed to the fixed learned weights.</dd>
+  <dt>Arithmetic intensity</dt><dd>How many calculations a piece of work does per byte of data it reads. High intensity is limited by maths speed; low intensity by memory speed.</dd>
+  <dt>Attention</dt><dd>The mechanism by which each token in a transformer decides how much to look at every other token.</dd>
+  <dt>BF16 / FP16 / FP32 / TF32 / FP8 / INT8</dt><dd>Number formats. The number is the bit width. Fewer bits mean less memory and faster maths but coarser numbers. BF16 keeps FP32's range with less precision; INT8 stores whole numbers scaled to fit.</dd>
+  <dt>Calibration</dt><dd>Running example inputs through a model to measure the range of each layer's values, so fixed INT8 scales fit real data.</dd>
+  <dt>Compiler / torch.compile</dt><dd>Software that turns a model's Python code into optimized GPU programs ahead of running it.</dd>
+  <dt>Confidence interval</dt><dd>A range that probably contains the true value, given limited measurements.</dd>
+  <dt>CUDA</dt><dd>NVIDIA's platform for running general programs on its GPUs.</dd>
+  <dt>CUDA graph</dt><dd>A recording of a whole sequence of GPU work that can be replayed with one command.</dd>
+  <dt>Denoising step</dt><dd>One pass of the action expert that refines a noisy draft of the action chunk.</dd>
+  <dt>Eager mode</dt><dd>Running a PyTorch model operation by operation as Python reaches each line, without compiling.</dd>
+  <dt>Episode</dt><dd>One attempt at one task in simulation, from start until success or timeout.</dd>
+  <dt>Flow matching</dt><dd>A way to generate outputs by starting from noise and following a learned direction toward realistic samples.</dd>
+  <dt>GEMM</dt><dd>General matrix multiply: the core calculation of neural networks.</dd>
+  <dt>GPU</dt><dd>Graphics processing unit: a chip with thousands of parallel calculators.</dd>
+  <dt>Graph break</dt><dd>A place where the compiler cannot trace the code and has to fall back to running it uncompiled.</dd>
+  <dt>Kernel</dt><dd>One small program that runs on the GPU, such as one matrix multiply.</dd>
+  <dt>KV cache</dt><dd>Saved attention keys and values, reused so they don't have to be recomputed.</dd>
+  <dt>Latency, p50, p99</dt><dd>Waiting time for one result. p50 is the median; p99 is exceeded by only 1% of measurements.</dd>
+  <dt>LIBERO</dt><dd>A benchmark of simulated robot-arm tasks described in language, used to measure success.</dd>
+  <dt>McNemar test</dt><dd>A statistical test that compares two versions on the same cases by counting where they disagree.</dd>
+  <dt>MLX</dt><dd>Apple's machine-learning framework for its own chips.</dd>
+  <dt>MuJoCo</dt><dd>A physics simulator for robots.</dd>
+  <dt>ONNX</dt><dd>A standard file format for neural networks that many tools can read.</dd>
+  <dt>Parameter</dt><dd>One learned number inside a network. SmolVLA has about 450 million.</dd>
+  <dt>Pareto frontier</dt><dd>The set of options that no other option beats on every measure at once.</dd>
+  <dt>p-value</dt><dd>The probability of seeing a difference at least this large by chance if there were no real difference. Below 0.05 is called significant.</dd>
+  <dt>Quantization</dt><dd>Storing numbers with fewer bits to save memory and time, at some cost in precision.</dd>
+  <dt>Roofline</dt><dd>A chart of a chip's two speed limits (maths and memory) used to see which one holds a program back.</dd>
+  <dt>SmoothQuant</dt><dd>A trick that rebalances values between activations and weights so they are easier to store in INT8.</dd>
+  <dt>TensorRT</dt><dd>NVIDIA's tool that compiles a network into a fast, GPU-specific engine.</dd>
+  <dt>TFLOPS</dt><dd>Trillions of floating-point operations per second, a measure of maths speed.</dd>
+  <dt>Token</dt><dd>A small chunk of input (a piece of an image, a word piece, the robot state) represented as a vector of numbers.</dd>
+  <dt>Unified memory</dt><dd>One memory pool shared by CPU and GPU, as on Apple silicon.</dd>
+  <dt>VLA / VLM</dt><dd>Vision-language-action model (images + text → robot actions) / vision-language model (images + text → text).</dd>
+  <dt>VRAM</dt><dd>The GPU's own memory. The RTX 4050 laptop GPU has 6 GB.</dd>
+</dl>
+<!--/N-->
+
+</main>

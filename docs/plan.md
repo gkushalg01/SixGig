@@ -39,6 +39,8 @@ Build a simulation-only robot manipulation stack that shows HPC and GPU skill in
 
 P3 (GPU-parallel RL) and P6 (Gaussian splatting SLAM) are out of scope (D-002).
 
+**Capstone scope (D-037):** the HPC capstone submission is Phase 1 on both machines, as a complete project. Phases 2 and 3 and the P4 stretch goal are presented as future work and stay in this plan for after the capstone.
+
 ## Phases
 
 ### Phase 0: environment and benchmark harness
@@ -64,7 +66,7 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
    - fewer denoising steps (done: 3 steps, D-025);
    - fewer executed actions per chunk (done: 25 of 50, D-028);
    - INT8 quantization (done: W8A8, measured but not adopted, D-032);
-   - TensorRT export (done for the vision tower and connector in INT8, measured but not adopted, D-035). BF16 TensorRT gains only about 4%, because the tower is already at the BF16 roofline. FP8 was ruled out on accuracy. The action head was not exported: it is about 8 ms of the chunk, and INT8 is slower at its 50 tokens;
+   - TensorRT export (done for the vision tower and connector in INT8, measured but not adopted, D-035). BF16 TensorRT gains only about 4% per image, because the tower is already at the BF16 roofline; end to end it reached 39.6 ms (1.09×) at 74.75%, dominated by `int8-fc2-bf16`. FP8 was ruled out on accuracy. Open-loop action drift against FP32 (D-038) shows what success hides: INT8 commands 2.3 to 3.4× the BF16 floor's end-effector offset per chunk, W8A8 5.9×. The action head was not exported: it is about 8 ms of the chunk, and INT8 is slower at its 50 tokens;
    - prefix caching (done: already in lerobot's inference path within a chunk, measured by ablation; no cross-chunk cache is possible, D-036).
 
    Optional steps, skipped unless prompted otherwise:
@@ -72,9 +74,11 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
    - asynchronous action chunking: hides latency rather than reducing it, and at 43.1 ms per chunk against LIBERO's 1.25 s budget (D-028) there is nothing to hide.
 3. **Port to MLX** on the Mac and compare (done, D-030). With 3 denoising steps, MLX scores 74.25% (297/400) at 113.5 ms in-loop p50 with 25 actions and 81.25% (325/400) at 113.1 ms with 10. The matching RTX runs score 76.75% and 80.75%, with no significant paired difference at either point (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011).
 
-**Deliverable:** a Pareto chart of success rate against latency and VRAM, for both machines.
+**Deliverable:** a Pareto chart of success rate against latency and VRAM, for both machines. **Done 2026-12-01** (D-037): [`report/figures/pareto_latency.svg`](../report/figures/pareto_latency.svg) and [`pareto_memory.svg`](../report/figures/pareto_memory.svg), built from the records by [`report/build_figures.py`](../report/build_figures.py), as part of the capstone report and slides in [`report/`](../report/).
 
 ### Phase 2 (P2): CUDA MPPI controller
+
+Future work after the capstone (D-037).
 
 1. CUDA kernels in a structure-of-arrays layout for batched rollouts of a 7-DoF arm (Franka Panda kinematics), plus a cost kernel covering goal distance, joint limits, collisions and smoothness.
 2. An MPPI update step with a C++ API, wrapped as a ROS 2 node.
@@ -84,6 +88,8 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
 **Deliverable:** curves of rollouts per second and control rate against the number of samples, a roofline view, and a profiling write-up.
 
 ### Phase 3 (P5): dual-machine integration
+
+Future work after the capstone (D-037).
 
 1. The Mac hosts the MuJoCo sim and an MLX VLM planner that turns a language goal into JSON subtasks through constrained decoding.
 2. The RTX laptop runs the optimized VLA. Its action chunk becomes the sampling prior for CUDA MPPI, which enforces constraints.
@@ -101,6 +107,8 @@ Model: `lerobot/smolvla_libero` through lerobot 0.7.0 (D-021), evaluated with th
 
 ### Final: write-up
 
+The capstone write-up for Phase 1 is done (2026-12-01, D-037): the HTML report in two editions, the slides and every chart, built by the scripts in [`report/`](../report/). The items below are for the full project.
+
 - A README with reproducible benchmark commands.
 - A combined report and the demo video.
 - Every chart linked to its JSON file in `results/`.
@@ -117,6 +125,7 @@ SixGig/
 ├── mppi/            P2: CUDA/C++ library, CMake, ROS 2 node, CPU baseline
 ├── perception/      P4 (stretch)
 ├── system/          P5: launch files, planner, bridges
+├── report/          capstone report, slides and the scripts that build every chart from results/
 ├── results/         benchmark JSON and plots
 └── scripts/
 ```

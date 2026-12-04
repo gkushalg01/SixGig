@@ -46,6 +46,8 @@ Status values:
 | [D-034](#d-034-nvidia-driver-580-from-ubuntus-repository-with-nvidia-drmmodeset0) | NVIDIA driver 580 from Ubuntu's repository, with `nvidia-drm.modeset=0` | Accepted |
 | [D-035](#d-035-tensorrt-int8-vision-tower-with-smoothquant-as-measured-points-not-the-working-configuration) | TensorRT INT8 vision tower with SmoothQuant, as measured points, not the working configuration | Accepted |
 | [D-036](#d-036-prefix-caching-is-lerobots-in-chunk-kv-cache-nothing-further-is-cached) | Prefix caching is lerobot's in-chunk KV cache; nothing further is cached | Accepted |
+| [D-037](#d-037-submit-phase-1-as-the-complete-capstone-project) | Submit Phase 1 as the complete capstone project; Phases 2 and 3 become future work | Accepted |
+| [D-038](#d-038-action-drift-open-loop-motor-command-error-against-fp32-in-controller-units) | Action drift: open-loop motor-command error against FP32, in controller units | Accepted |
 
 ---
 
@@ -637,10 +639,12 @@ Status values:
     | Compiled BF16 (working configuration) | 76.0% (304) | — | 43.1 / 44.1 ms | 41.5 ms | 0.84% |
     | `--trt-vision int8` | 77.5% (310) | 17 / 23, p = 0.43 | 27.8 / 28.5 ms | 27.0 ms | 4.15% |
     | `--trt-vision int8-fc2-bf16` | 75.75% (303) | 25 / 24, p = 1.0 | 32.0 / 32.8 ms | 30.5 ms | 2.89% |
+    | `--trt-vision bf16` (run 2026-12-01) | 74.75% (299) | 29 / 24, p = 0.58 | 39.6 / 40.7 ms | 38.4 ms | 0.68% (D-038) |
     | W8A8 (D-032) | 74.0% (296) | 28 / 20, p = 0.31 | 30.7 / 31.8 ms | 30.8 ms | 4.78% |
 
   - `int8` is the fastest measured point: 1.55× compiled BF16 and 5.1× the 10-step baseline. Against W8A8 it is faster, has lower action error, and scored 3.5 points higher (p = 0.059).
-  - Action error is the mean relative error of the 50-action chunk against an FP32 policy with the same noise, over 48 preprocessed observations from held-out rollouts (seed 2000). Per image, on 64 held-out images, image-feature error against FP32 is 4.4% (`int8`), 3.0% (`int8-fc2-bf16`), 0.81% (TensorRT BF16) and 0.63% (PyTorch BF16), at 6.5, 8.2, 12.0 and 12.1 ms. Records: `results/phase1/smolvla_vision_trt_*.json`.
+  - Action error is the mean relative error of the 50-action chunk against an FP32 policy with the same noise, over 48 preprocessed observations from held-out rollouts (seed 2000), measured with scratch scripts. D-038 repeats it reproducibly over 323 observations, adds TensorRT BF16 and converts it to commanded end-effector drift: 0.55% (compiled BF16), 0.68% (TensorRT BF16), 2.19% (`int8-fc2-bf16`), 3.38% (`int8`) and 4.35% (W8A8), in the same order as here.
+  - **TensorRT BF16 end to end** (added 2026-12-01, from commit `254c773` with uncommitted docs edits in the tree, so the record is marked dirty; no code differed from the commit): 74.75% at 39.6 ms in-loop p50, 1.09× compiled BF16 and no significant change in success. Against `int8` it lost 24 and gained 35 episodes (p = 0.19). The per-chunk saving (3.5 ms in the loop, 3.1 ms in the microbenchmark) is larger than the per-image check suggests (12.0 against 12.1 ms, so about 0.2 ms for two images); mean SM clocks were the same in both microbenchmarks (2,183 and 2,182 MHz), so it is not a thermal effect. It was not profiled further. It is not a Pareto point, because `int8-fc2-bf16` is faster at higher success. Its engine is 193 MiB with 18 MiB of scratch, so its memory (718 + 211 MiB) matches compiled BF16 (922 MiB). Per image, on 64 held-out images, image-feature error against FP32 is 4.4% (`int8`), 3.0% (`int8-fc2-bf16`), 0.81% (TensorRT BF16) and 0.63% (PyTorch BF16), at 6.5, 8.2, 12.0 and 12.1 ms. Records: `results/phase1/smolvla_vision_trt_*.json`.
   - **Memory.** The `int8` engine is 106 MiB with 11 MiB of scratch (`int8-fc2-bf16`: 133 and 14 MiB), allocated by TensorRT outside PyTorch's counters. PyTorch's steady-state peak drops from 922 to 718 MiB, because the tower moves to the CPU. The in-loop records show 1,023 MiB, which is the one-time export transient, as with W8A8.
   - **Build cost.** The first run builds the engine in 16 to 22 s; later runs load it from `build/trt/`.
   - **Fragility.** The export depends on transformers' SigLIP internals and the legacy TorchScript exporter, which PyTorch has deprecated. A transformers or torch upgrade must re-check `vla.trt_vision check`.
@@ -672,3 +676,53 @@ Status values:
 - **Consequences:**
   - The in-chunk cache is worth 10.0 ms per chunk compiled (1.25×) and 7.1 ms eager. Without it, each of the 2 steps after the first reruns the 177-token VLM prefix, about 5 ms compiled, so a denoising step would cost about 7.7 ms instead of about 2.7 ms (D-035).
   - All mandatory Phase 1 optimization steps are done ([plan.md](./plan.md)). The 40.0 ms here is a synthetic-input microbenchmark; the working configuration's recorded latency is 43.1 ms in-loop and 41.5 ms microbenchmark p50 (D-029, D-035).
+
+## D-037: Submit Phase 1 as the complete capstone project
+
+- **Date:** 2026-12-01
+- **Status:** Accepted. Narrows D-002 for the capstone submission.
+- **Context:**
+  - The HPC capstone is evaluated on the depth of the analysis (a live presentation with viva on 6 December 2026, then a report, the code and the slides), not on the breadth of components. The guidelines ask for an objective, a baseline, hardware specifications, the approaches attempted, pre- and post-optimization performance, results and a conclusion.
+  - Phase 1 covers every section on its own: a baseline in four precision modes, every mandatory optimization step with a full 400-episode run and a paired test, a second platform (MLX), and the records behind each number. `mppi/` and `system/` are still empty; Phase 2 alone (CUDA kernels, a CPU baseline and Nsight profiling) is several days of work.
+- **Decision:** At the user's request, submit Phase 1 on both machines as the complete project. Phases 2 (CUDA MPPI) and 3 (dual-machine integration) and the P4 stretch goal are presented as future work. The deliverables are built from the committed records by scripts in [`report/`](../report/):
+  - `build_figures.py`: every data chart, including the Phase 1 Pareto charts (success against latency and against memory, both machines);
+  - `build_diagrams.py`: the explanatory diagrams;
+  - `build_report.py`: the report as two self-contained HTML files, a technical edition and a newcomer edition with plain-language explanations, hover definitions and a glossary;
+  - `build_slides.py`: the presentation deck, 12 main slides for the 7-minute talk with speaker notes, and backup slides for the viva.
+- **Alternatives considered:**
+  - Start Phase 2 before the presentation. It would leave a partial MPPI library and less time for the report and slides, which carry all the marks.
+  - A report in Markdown or PDF only. The user asked for an HTML article in the style of Anthropic and OpenAI research posts, plus an explained edition for newcomers.
+- **Consequences:**
+  - [plan.md](./plan.md) keeps Phases 2 and 3 as the plan beyond the capstone; their order and scope are unchanged.
+  - The report tools run outside the `sixgig` environment, from any Python with [`report/requirements.txt`](../report/requirements.txt), so the benchmark environment is not modified.
+  - Two charts use numbers that are not in committed records: the `torch.compile` mode sweep (scratch runs, values from [progress.md](./progress.md)) and the stage breakdown (profiles in D-032 and D-035). Their captions say so.
+
+## D-038: Action drift: open-loop motor-command error against FP32, in controller units
+
+- **Date:** 2026-12-01
+- **Status:** Accepted. Extends D-035; uses the D-012 harness.
+- **Context:**
+  - Task success over 400 episodes cannot resolve differences under about 6 points (D-026), so the cheaper-math variants (W8A8, TensorRT) all looked equal on success. D-035's action error (relative error of the normalized 50-action chunk, 48 observations) came from scratch scripts, was not in a record, did not cover TensorRT BF16, and had no physical unit.
+  - Closed-loop trajectories do not isolate numerical error: two BF16 runs of the same policy can end about 10% apart on their own (vla/mlx_parity.py).
+  - LIBERO drives the Panda arm with robosuite's `OSC_POSE` controller in delta mode at 20 Hz. Each action is clipped to [-1, 1] and scaled to at most 0.05 m and 0.5 rad per step (`robosuite/controllers/config/osc_pose.json`). The 7th channel opens or closes the gripper by sign.
+- **Decision:**
+  - [`vla/action_drift.py`](../vla/action_drift.py) measures drift open loop. `capture` records every preprocessed observation that reaches `_get_action_chunk` in the working configuration (eager), 1 episode per task at seed 2000, held out from calibration (seed 0) and evaluation (1000 to 1009): 323 observations, stored losslessly under the gitignored `build/drift/`. `measure` builds each variant as `vla.libero_eval` does, replays every observation with the same flow-matching noise, unnormalizes with lerobot's postprocessor and compares with FP32 eager.
+  - Metrics, over the 25 executed actions of each chunk unless noted: `chunk_rel_error` (D-035's statistic, whole normalized chunk); `action_rel_error` (env units); **`chunk_pos_drift_mm`**, the norm of the summed clipped position differences × 50 mm, that is, how far the end-effector setpoint has been commanded away from FP32's by the time the chunk is re-planned; `chunk_rot_drift_deg`, the same for rotation; `step_pos_error_mm`; and gripper sign flips.
+  - Uncompiled PyTorch BF16 (`native`, eager) is the floor: the error the checkpoint makes by itself.
+- **Consequences:**
+  - Record `results/phase1/smolvla_action_drift-20261201T222159.json` (323 observations; from commit `254c773` with uncommitted docs edits in the tree, so marked dirty; no code differed apart from the new, untracked tool):
+
+    | Variant | Chunk error (D-035 statistic) | Position drift per chunk, mean / p95 / max | Rotation drift, mean / p95 | Per-step position error | Gripper flips (steps / chunks) |
+    |---------|-------------------------------|--------------------------------------------|----------------------------|-------------------------|--------------------------------|
+    | PyTorch BF16, eager (floor) | 0.86% | 2.4 / 4.8 / 8.0 mm | 0.25 / 0.49° | 0.17 mm | 0.06% / 1.5% |
+    | Compiled BF16 (working configuration) | 0.55% | 1.7 / 3.2 / 6.5 mm | 0.17 / 0.37° | 0.11 mm | 0.02% / 0.6% |
+    | TensorRT BF16 vision | 0.68% | 2.0 / 4.0 / 6.6 mm | 0.23 / 0.46° | 0.14 mm | 0.05% / 1.2% |
+    | TensorRT INT8 vision, fc2 in BF16 | 2.19% | 5.5 / 10.9 / 21.8 mm | 0.63 / 1.24° | 0.37 mm | 0.10% / 2.5% |
+    | TensorRT INT8 vision | 3.38% | 8.0 / 16.9 / 37.0 mm | 0.92 / 1.71° | 0.55 mm | 0.28% / 6.8% |
+    | W8A8 (D-032) | 4.35% | 14.0 / 29.0 / 79.8 mm | 1.56 / 3.12° | 0.84 mm | 0.24% / 5.6% |
+
+  - Both BF16 variants stay at or below the checkpoint's own floor. The TensorRT INT8 variants drift 2.3× (`int8-fc2-bf16`) and 3.4× (`int8`) as far as the floor, and W8A8, which also quantizes the VLM, 5.9×. None of this showed up in task success: re-planning every 25 actions (1.25 s) corrects the offset, and LIBERO's tolerances absorb a few millimetres. On a real arm, or with longer open-loop horizons, the INT8 points carry this cost.
+  - The ranking matches D-035's 48-observation numbers; the values are 9 to 35% lower on the larger set.
+  - Drift is the commanded setpoint offset, not the achieved motion. The OSC controller tracks the setpoint with a lag, and contacts change the result. Gripper flips are counted per step, so a flip near a grasp can matter more than its share suggests.
+  - `measure` takes about 3.5 minutes for all variants; FP32 is rebuilt each time. Adding a variant means adding it to `VARIANTS`.
+

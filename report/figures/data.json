@@ -1,0 +1,698 @@
+{
+ "base": {
+  "label": "Baseline: BF16, 10 steps, 50 actions",
+  "machine": "rtx",
+  "success_pct": 63.5,
+  "successes": 254,
+  "ci95": [
+   58.7,
+   68.1
+  ],
+  "inloop_p50_ms": 142.6,
+  "inloop_p99_ms": 158.3,
+  "micro_p50_ms": 145.9,
+  "memory_mib": 921,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1960,
+  "by_suite": {
+   "libero_spatial": 61.0,
+   "libero_object": 69.0,
+   "libero_goal": 73.0,
+   "libero_10": 51.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native-20261118T124747.json",
+   "results/phase1/smolvla_chunk_latency_native-20261118T132210.json"
+  ]
+ },
+ "fp16": {
+  "label": "FP16",
+  "machine": "rtx",
+  "success_pct": 61.5,
+  "successes": 246,
+  "ci95": [
+   56.6,
+   66.1
+  ],
+  "inloop_p50_ms": 148.3,
+  "inloop_p99_ms": 168.1,
+  "micro_p50_ms": 155.7,
+  "memory_mib": 923,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1982,
+  "by_suite": {
+   "libero_spatial": 59.0,
+   "libero_object": 64.0,
+   "libero_goal": 75.0,
+   "libero_10": 48.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_fp16-20261118T144240.json",
+   "results/phase1/smolvla_chunk_latency_fp16-20261118T152009.json"
+  ]
+ },
+ "tf32": {
+  "label": "TF32",
+  "machine": "rtx",
+  "success_pct": 63.0,
+  "successes": 252,
+  "ci95": [
+   58.2,
+   67.6
+  ],
+  "inloop_p50_ms": 180.3,
+  "inloop_p99_ms": 201.6,
+  "micro_p50_ms": 185.9,
+  "memory_mib": 1795,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1974,
+  "by_suite": {
+   "libero_spatial": 59.0,
+   "libero_object": 70.0,
+   "libero_goal": 80.0,
+   "libero_10": 43.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_tf32-20261118T140305.json",
+   "results/phase1/smolvla_chunk_latency_tf32-20261118T144214.json"
+  ]
+ },
+ "fp32": {
+  "label": "FP32",
+  "machine": "rtx",
+  "success_pct": 63.75,
+  "successes": 255,
+  "ci95": [
+   58.9,
+   68.3
+  ],
+  "inloop_p50_ms": 208.6,
+  "inloop_p99_ms": 225.6,
+  "micro_p50_ms": 218.6,
+  "memory_mib": 1795,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1960,
+  "by_suite": {
+   "libero_spatial": 65.0,
+   "libero_object": 67.0,
+   "libero_goal": 74.0,
+   "libero_10": 49.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_fp32-20261118T132231.json",
+   "results/phase1/smolvla_chunk_latency_fp32-20261118T140235.json"
+  ]
+ },
+ "s5": {
+  "label": "5 denoising steps",
+  "machine": "rtx",
+  "success_pct": 64.5,
+  "successes": 258,
+  "ci95": [
+   59.7,
+   69.0
+  ],
+  "inloop_p50_ms": 91.3,
+  "inloop_p99_ms": 96.7,
+  "micro_p50_ms": 85.9,
+  "memory_mib": 921,
+  "memory_kind": "peak",
+  "steps": 5,
+  "n_action_steps": 50,
+  "chunk_inferences": 1930,
+  "by_suite": {
+   "libero_spatial": 61.0,
+   "libero_object": 68.0,
+   "libero_goal": 76.0,
+   "libero_10": 53.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps5-20261118T163515.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps5-20261118T170722.json"
+  ]
+ },
+ "s3": {
+  "label": "3 denoising steps",
+  "machine": "rtx",
+  "success_pct": 63.0,
+  "successes": 252,
+  "ci95": [
+   58.2,
+   67.6
+  ],
+  "inloop_p50_ms": 70.4,
+  "inloop_p99_ms": 77.3,
+  "micro_p50_ms": 66.7,
+  "memory_mib": 921,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 50,
+  "chunk_inferences": 1968,
+  "by_suite": {
+   "libero_spatial": 64.0,
+   "libero_object": 67.0,
+   "libero_goal": 72.0,
+   "libero_10": 49.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3-20261119T205645.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3-20261119T213032.json"
+  ]
+ },
+ "s2": {
+  "label": "2 denoising steps",
+  "machine": "rtx",
+  "success_pct": 62.0,
+  "successes": 248,
+  "ci95": [
+   57.2,
+   66.6
+  ],
+  "inloop_p50_ms": 61.7,
+  "inloop_p99_ms": 66.3,
+  "micro_p50_ms": 57.5,
+  "memory_mib": 921,
+  "memory_kind": "peak",
+  "steps": 2,
+  "n_action_steps": 50,
+  "chunk_inferences": 1976,
+  "by_suite": {
+   "libero_spatial": 59.0,
+   "libero_object": 63.0,
+   "libero_goal": 74.0,
+   "libero_10": 52.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps2-20261119T214032.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps2-20261119T221319.json"
+  ]
+ },
+ "a25": {
+  "label": "3 steps + 25 actions",
+  "machine": "rtx",
+  "success_pct": 76.75,
+  "successes": 307,
+  "ci95": [
+   72.4,
+   80.6
+  ],
+  "inloop_p50_ms": 72.9,
+  "inloop_p99_ms": 77.0,
+  "micro_p50_ms": 70.1,
+  "memory_mib": 921,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3381,
+  "by_suite": {
+   "libero_spatial": 74.0,
+   "libero_object": 79.0,
+   "libero_goal": 86.0,
+   "libero_10": 68.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps25-20261127T022240.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps25-20261127T025424.json"
+  ]
+ },
+ "a10": {
+  "label": "3 steps + 10 actions",
+  "machine": "rtx",
+  "success_pct": 80.75,
+  "successes": 323,
+  "ci95": [
+   76.6,
+   84.3
+  ],
+  "inloop_p50_ms": 73.1,
+  "inloop_p99_ms": 77.0,
+  "micro_p50_ms": 69.9,
+  "memory_mib": 921,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 10,
+  "chunk_inferences": 7837,
+  "by_suite": {
+   "libero_spatial": 76.0,
+   "libero_object": 90.0,
+   "libero_goal": 88.0,
+   "libero_10": 69.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps10-20261127T025658.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps10-20261127T033407.json"
+  ]
+ },
+ "comp": {
+  "label": "+ torch.compile (working config)",
+  "machine": "rtx",
+  "success_pct": 76.0,
+  "successes": 304,
+  "ci95": [
+   71.6,
+   79.9
+  ],
+  "inloop_p50_ms": 43.1,
+  "inloop_p99_ms": 44.1,
+  "micro_p50_ms": 41.5,
+  "memory_mib": 922,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3405,
+  "by_suite": {
+   "libero_spatial": 72.0,
+   "libero_object": 84.0,
+   "libero_goal": 80.0,
+   "libero_10": 68.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps25_compile_reduce_overhead-20261130T122437.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps25_compile_reduce_overhead-20261130T125523.json"
+  ],
+  "drift": {
+   "chunk_rel_error": 0.0054754093289375305,
+   "chunk_pos_drift_mm": {
+    "mean": 1.7001955519119283,
+    "p50": 1.5446755660531541,
+    "p95": 3.2206305654425402,
+    "max": 6.452223376442779
+   },
+   "chunk_rot_drift_deg": {
+    "mean": 0.1738447150747335,
+    "p50": 0.15430872347047636,
+    "p95": 0.36964983866723733,
+    "max": 0.6256629208953489
+   },
+   "gripper_flip_pct": 0.02476780185758514
+  }
+ },
+ "w8a8": {
+  "label": "+ W8A8 INT8",
+  "machine": "rtx",
+  "success_pct": 74.0,
+  "successes": 296,
+  "ci95": [
+   69.5,
+   78.1
+  ],
+  "inloop_p50_ms": 30.7,
+  "inloop_p99_ms": 31.8,
+  "micro_p50_ms": 30.8,
+  "memory_mib": 672,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3453,
+  "by_suite": {
+   "libero_spatial": 73.0,
+   "libero_object": 80.0,
+   "libero_goal": 77.0,
+   "libero_10": 66.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps25_w8a8_compile_reduce_overhead-20261130T163829.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps25_w8a8_compile_reduce_overhead-20261130T170858.json"
+  ],
+  "drift": {
+   "chunk_rel_error": 0.04348896071314812,
+   "chunk_pos_drift_mm": {
+    "mean": 13.976211878659317,
+    "p50": 12.498645439625669,
+    "p95": 28.964812157373675,
+    "max": 79.80779480850407
+   },
+   "chunk_rot_drift_deg": {
+    "mean": 1.5580559523030681,
+    "p50": 1.4634774597482731,
+    "p95": 3.1236317765414623,
+    "max": 7.694760037632858
+   },
+   "gripper_flip_pct": 0.2352941176470588
+  }
+ },
+ "trt": {
+  "label": "+ TensorRT INT8 vision",
+  "machine": "rtx",
+  "success_pct": 77.5,
+  "successes": 310,
+  "ci95": [
+   73.2,
+   81.3
+  ],
+  "inloop_p50_ms": 27.8,
+  "inloop_p99_ms": 28.5,
+  "micro_p50_ms": 27.0,
+  "memory_mib": 836,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3405,
+  "by_suite": {
+   "libero_spatial": 77.0,
+   "libero_object": 81.0,
+   "libero_goal": 83.0,
+   "libero_10": 69.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps25_trt_vision_int8_compile_reduce_overhead-20261130T201301.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps25_trt_vision_int8_compile_reduce_overhead-20261130T204059.json"
+  ],
+  "drift": {
+   "chunk_rel_error": 0.03376895561814308,
+   "chunk_pos_drift_mm": {
+    "mean": 7.991647996174259,
+    "p50": 7.211605813577229,
+    "p95": 16.85688389226828,
+    "max": 36.95592669142481
+   },
+   "chunk_rot_drift_deg": {
+    "mean": 0.9224277836290413,
+    "p50": 0.8406297640800614,
+    "p95": 1.7070320391816767,
+    "max": 3.1401614012439203
+   },
+   "gripper_flip_pct": 0.2848297213622291
+  }
+ },
+ "trtfc2": {
+  "label": "+ TensorRT INT8 (fc2 BF16)",
+  "machine": "rtx",
+  "success_pct": 75.75,
+  "successes": 303,
+  "ci95": [
+   71.3,
+   79.7
+  ],
+  "inloop_p50_ms": 32.0,
+  "inloop_p99_ms": 32.8,
+  "micro_p50_ms": 30.5,
+  "memory_mib": 865,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3413,
+  "by_suite": {
+   "libero_spatial": 74.0,
+   "libero_object": 81.0,
+   "libero_goal": 82.0,
+   "libero_10": 66.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps25_trt_vision_int8_fc2_bf16_compile_reduce_overhead-20261130T204114.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps25_trt_vision_int8_fc2_bf16_compile_reduce_overhead-20261130T210940.json"
+  ],
+  "drift": {
+   "chunk_rel_error": 0.021935153752565384,
+   "chunk_pos_drift_mm": {
+    "mean": 5.539888691173529,
+    "p50": 5.130488503495216,
+    "p95": 10.881397120856992,
+    "max": 21.825224996518035
+   },
+   "chunk_rot_drift_deg": {
+    "mean": 0.6348523661417885,
+    "p50": 0.588498171784248,
+    "p95": 1.2428481678876488,
+    "max": 1.9925005959802722
+   },
+   "gripper_flip_pct": 0.09907120743034056
+  }
+ },
+ "trtbf16": {
+  "label": "+ TensorRT BF16 vision",
+  "machine": "rtx",
+  "success_pct": 74.75,
+  "successes": 299,
+  "ci95": [
+   70.3,
+   78.8
+  ],
+  "inloop_p50_ms": 39.6,
+  "inloop_p99_ms": 40.7,
+  "micro_p50_ms": 38.4,
+  "memory_mib": 929,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3484,
+  "by_suite": {
+   "libero_spatial": 73.0,
+   "libero_object": 81.0,
+   "libero_goal": 84.0,
+   "libero_10": 61.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_native_num_steps3_n_action_steps25_trt_vision_bf16_compile_reduce_overhead-20261201T204535.json",
+   "results/phase1/smolvla_chunk_latency_native_num_steps3_n_action_steps25_trt_vision_bf16_compile_reduce_overhead-20261201T211628.json"
+  ],
+  "drift": {
+   "chunk_rel_error": 0.006813050713390112,
+   "chunk_pos_drift_mm": {
+    "mean": 1.955126009711849,
+    "p50": 1.7742774939155999,
+    "p95": 4.000999247460155,
+    "max": 6.571647032683072
+   },
+   "chunk_rot_drift_deg": {
+    "mean": 0.22742871361681544,
+    "p50": 0.19713301195844116,
+    "p95": 0.461378173082158,
+    "max": 0.8295966794803004
+   },
+   "gripper_flip_pct": 0.04953560371517028
+  }
+ },
+ "mps": {
+  "label": "PyTorch MPS baseline",
+  "machine": "mps",
+  "success_pct": 64.0,
+  "successes": 256,
+  "ci95": [
+   59.2,
+   68.6
+  ],
+  "inloop_p50_ms": 206.5,
+  "inloop_p99_ms": 224.6,
+  "micro_p50_ms": 205.7,
+  "memory_mib": 879,
+  "memory_kind": "current",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1959,
+  "by_suite": {
+   "libero_spatial": 57.0,
+   "libero_object": 67.0,
+   "libero_goal": 82.0,
+   "libero_10": 50.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mps_native-20261119T204746.json",
+   "results/phase1/smolvla_chunk_latency_mps_native-20261119T212630.json"
+  ]
+ },
+ "mlx_eager": {
+  "label": "MLX eager",
+  "machine": "mlx",
+  "success_pct": 64.75,
+  "successes": 259,
+  "ci95": [
+   59.9,
+   69.3
+  ],
+  "inloop_p50_ms": 185.2,
+  "inloop_p99_ms": 193.5,
+  "micro_p50_ms": 175.2,
+  "memory_mib": 2000,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1932,
+  "by_suite": {
+   "libero_spatial": 64.0,
+   "libero_object": 67.0,
+   "libero_goal": 77.0,
+   "libero_10": 51.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native-20261127T024335.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native-20261127T031747.json"
+  ]
+ },
+ "mlx": {
+  "label": "MLX compiled, 10 steps",
+  "machine": "mlx",
+  "success_pct": 64.75,
+  "successes": 259,
+  "ci95": [
+   59.9,
+   69.3
+  ],
+  "inloop_p50_ms": 159.5,
+  "inloop_p99_ms": 167.7,
+  "micro_p50_ms": 150.9,
+  "memory_mib": 1433,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 50,
+  "chunk_inferences": 1932,
+  "by_suite": {
+   "libero_spatial": 64.0,
+   "libero_object": 67.0,
+   "libero_goal": 77.0,
+   "libero_10": 51.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native-20261127T032513.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native-20261127T035825.json"
+  ]
+ },
+ "mlx_s5": {
+  "label": "MLX 5 steps",
+  "machine": "mlx",
+  "success_pct": 63.75,
+  "successes": 255,
+  "ci95": [
+   58.9,
+   68.3
+  ],
+  "inloop_p50_ms": 133.0,
+  "inloop_p99_ms": 141.5,
+  "micro_p50_ms": 124.7,
+  "memory_mib": 1433,
+  "memory_kind": "peak",
+  "steps": 5,
+  "n_action_steps": 50,
+  "chunk_inferences": 1955,
+  "by_suite": {
+   "libero_spatial": 57.0,
+   "libero_object": 67.0,
+   "libero_goal": 83.0,
+   "libero_10": 48.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native_num_steps5-20261127T035918.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native_num_steps5-20261127T043158.json"
+  ]
+ },
+ "mlx_s3": {
+  "label": "MLX 3 steps",
+  "machine": "mlx",
+  "success_pct": 65.25,
+  "successes": 261,
+  "ci95": [
+   60.5,
+   69.8
+  ],
+  "inloop_p50_ms": 122.1,
+  "inloop_p99_ms": 131.1,
+  "micro_p50_ms": 113.7,
+  "memory_mib": 1433,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 50,
+  "chunk_inferences": 1930,
+  "by_suite": {
+   "libero_spatial": 63.0,
+   "libero_object": 69.0,
+   "libero_goal": 81.0,
+   "libero_10": 48.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native_num_steps3-20261127T114419.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native_num_steps3-20261127T121553.json"
+  ]
+ },
+ "mlx_a25_10": {
+  "label": "MLX 10 steps + 25 actions",
+  "machine": "mlx",
+  "success_pct": 74.75,
+  "successes": 299,
+  "ci95": [
+   70.3,
+   78.8
+  ],
+  "inloop_p50_ms": 151.7,
+  "inloop_p99_ms": 165.7,
+  "micro_p50_ms": 151.6,
+  "memory_mib": 1433,
+  "memory_kind": "peak",
+  "steps": 10,
+  "n_action_steps": 25,
+  "chunk_inferences": 3404,
+  "by_suite": {
+   "libero_spatial": 72.0,
+   "libero_object": 76.0,
+   "libero_goal": 87.0,
+   "libero_10": 64.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native_n_action_steps25-20261127T121611.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native_n_action_steps25-20261127T125033.json"
+  ]
+ },
+ "mlx_a25": {
+  "label": "MLX 3 steps + 25 actions",
+  "machine": "mlx",
+  "success_pct": 74.25,
+  "successes": 297,
+  "ci95": [
+   69.7,
+   78.3
+  ],
+  "inloop_p50_ms": 113.5,
+  "inloop_p99_ms": 126.7,
+  "micro_p50_ms": 113.6,
+  "memory_mib": 1433,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 25,
+  "chunk_inferences": 3448,
+  "by_suite": {
+   "libero_spatial": 74.0,
+   "libero_object": 74.0,
+   "libero_goal": 83.0,
+   "libero_10": 66.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native_num_steps3_n_action_steps25-20261130T161023.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native_num_steps3_n_action_steps25-20261130T164258.json"
+  ]
+ },
+ "mlx_a10": {
+  "label": "MLX 3 steps + 10 actions",
+  "machine": "mlx",
+  "success_pct": 81.25,
+  "successes": 325,
+  "ci95": [
+   77.1,
+   84.8
+  ],
+  "inloop_p50_ms": 113.1,
+  "inloop_p99_ms": 123.9,
+  "micro_p50_ms": 113.3,
+  "memory_mib": 1433,
+  "memory_kind": "peak",
+  "steps": 3,
+  "n_action_steps": 10,
+  "chunk_inferences": 7774,
+  "by_suite": {
+   "libero_spatial": 82.0,
+   "libero_object": 86.0,
+   "libero_goal": 87.0,
+   "libero_10": 70.0
+  },
+  "records": [
+   "results/phase1/smolvla_libero_eval_mlx_native_num_steps3_n_action_steps10-20261130T125736.json",
+   "results/phase1/smolvla_chunk_latency_mlx_native_num_steps3_n_action_steps10-20261130T133705.json"
+  ]
+ }
+}

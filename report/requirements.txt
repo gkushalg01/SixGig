@@ -1,0 +1,6 @@
+# Report, chart and slide builders (report/build_*.py). Any Python 3.10+ works;
+# these are kept out of the sixgig conda environment on purpose.
+matplotlib==3.10.9
+numpy==2.2.6
+cairosvg==2.9.1
+python-pptx==1.0.2

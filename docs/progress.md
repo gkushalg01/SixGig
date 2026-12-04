@@ -8,17 +8,17 @@ The next session starts from this list. Everything below it is history. Frequent
 
 1. **Activate the environment:** `conda activate sixgig` (or prefix commands with `conda run -n sixgig`), then `cd /home/ats/workspace/SixGig`. If `~/.libero/config.yaml` is missing, run `python scripts/setup_libero.py`.
 2. **Phase 1 baseline is done** (see the 2026-11-18 log entries below). `native` is the reference: 63.5% success, 142.6 ms p50 per chunk in the loop, 923 MiB peak.
-3. **Phase 1 optimization is under way** ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order on the RTX, cheapest first:
+3. **Phase 1 is complete and is the capstone submission (D-037).** The report, slides and charts are in [`report/`](../report/); rebuild them with the commands in [commands.md](./commands.md) ("Report, charts and slides"). History of the optimization work: ([plan.md](./plan.md), Phase 1 step 2). Each step gets its own result file, run with the full 400 episodes (about 33 to 40 minutes per run). Compare latency with `python scripts/summarize_results.py` and success with `python scripts/compare_paired.py` (D-026). Order on the RTX, cheapest first:
    - fewer denoising steps: **done.** 10, 5, 3 and 2 steps all keep success. `num_steps=3` (63.0% at 70.4 ms) is the working default, and later steps stack on it (D-025);
    - `n_action_steps` below 50 on top of 3 steps: **done.** 25 actions gives 76.8%, and 10 gives 80.8%, which is not significantly better than 25. The working configuration is `num_steps=3` with `n_action_steps=25` (D-028). On the Mac (MLX), 3 steps give 74.25% with 25 actions and 81.25% with 10, matching the RTX at both (p = 0.22 and 0.88). On MLX, 10 actions is significantly better than 25 (p = 0.0011), so the evidence for 10 over 25 is now stronger than the RTX's p = 0.064 alone. The user reviewed this and kept 25;
    - `torch.compile`: **done.** `--compile reduce-overhead` keeps success (76.0%, p = 0.78) and cuts the chunk to 43.1 ms in-loop p50, 1.69× faster (D-029). The working configuration is now `--policy-override num_steps=3 --policy-override n_action_steps=25 --compile reduce-overhead`;
    - INT8 quantization: **done, not adopted.** `--quantize w8a8` (INT8 weights and activations in the vision tower, connector and VLM) scores 74.0% at 30.7 ms in-loop p50, 1.40× faster, with no significant change in success (p = 0.31). The user kept compiled BF16 as the working configuration; W8A8 is a Pareto point (D-032);
-   - TensorRT: **done, not adopted.** `--trt-vision int8` (the vision tower and connector as a TensorRT INT8 engine, SmoothQuant with static scales calibrated on seed-0 LIBERO images) scores 77.5% at 27.8 ms in-loop p50, 1.55× faster (p = 0.43), with 4.15% action error against FP32 (BF16: 0.84%, W8A8: 4.78%). `int8-fc2-bf16` scores 75.75% at 32.0 ms with 2.89%. The user kept compiled BF16; both are Pareto points (D-035). BF16 TensorRT gains only about 4% (the tower is at the BF16 roofline), and FP8 was ruled out on accuracy;
+   - TensorRT: **done, not adopted.** `--trt-vision int8` (the vision tower and connector as a TensorRT INT8 engine, SmoothQuant with static scales calibrated on seed-0 LIBERO images) scores 77.5% at 27.8 ms in-loop p50, 1.55× faster (p = 0.43), with 4.15% action error against FP32 (BF16: 0.84%, W8A8: 4.78%). `int8-fc2-bf16` scores 75.75% at 32.0 ms with 2.89%. The user kept compiled BF16; both are Pareto points (D-035). TensorRT BF16, run end to end on 2026-12-01, scores 74.75% at 39.6 ms (1.09×, p = 0.58) and is dominated by `int8-fc2-bf16`; FP8 was ruled out on accuracy. Commanded end-effector drift per chunk against FP32 (D-038): 1.7 mm compiled BF16, 2.0 mm TensorRT BF16, 5.5 mm `int8-fc2-bf16`, 8.0 mm `int8`, 14.0 mm W8A8;
    - prefix caching: **done, no change.** lerobot already caches the prefix K/V within a chunk, and every record since the baseline uses it. An ablation shows it is worth 10.0 ms compiled (1.25×). Nothing can be cached across chunks: image and language tokens attend to each other, so every prefix K/V depends on the current images. Hoisting the expert's per-step cross-attention K/V projections is bit-identical but saves only 0.35 ms (0.9%). The user recorded the step as done with no inference change (D-036);
    - **all mandatory Phase 1 optimization steps are done.** 4-bit quantization and asynchronous action chunking are optional and skipped unless prompted otherwise. Untested option found on the way: the checkpoint pads the language to 48 tokens (28 of the 177 prefix tokens are padding); `pad_language_to=longest` would drop them (D-036, Alternatives).
-   - **next:** the Phase 1 deliverable, a Pareto chart of success rate against latency and VRAM for both machines, built from the committed records (in-loop p50 and peak memory from `smolvla_libero_eval_*`, success with the paired results). Then Phase 2: the CUDA MPPI library can start now; only its ROS 2 node needs ROS 2 on the RTX laptop.
+   - **Phase 1 deliverables done (2026-12-01, D-037):** the Pareto charts and the capstone report, slides and diagrams in [`report/`](../report/), all built from the committed records. Phase 1 is the capstone submission; Phases 2 and 3 are future work.
 4. **Commit only from a clean tree before long runs.** Records capture the git state when they are saved, so editing tracked files during a run marks its records dirty.
-5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-037).
+5. **Branches (D-031):** `main` is the common branch with both machines' work; `rtx` (RTX laptop) and `mlx` (Mac) are machine branches, all at the same commit as of 2026-11-30. Before editing shared docs, run `git fetch && git merge origin/main` on your machine branch. After committing a result, merge the branch into `main` (merge commit or fast-forward, never rebase) and push both. Before adding a decision, take the next free ID on `origin/main` (the next is D-039).
 6. **RTX driver (D-034):** since 2026-11-27 the laptop runs NVIDIA 580.178.04 from Ubuntu's repository on kernel 6.8.0-149, with `nvidia-drm.modeset=0` and without the D-015 parameters. It fixed the boot freezes that began on 2026-11-17. After any reboot or update, run the driver checks in [commands.md](./commands.md) (Health checks). The user chose to keep the cu126 stack (torch 2.14.1+cu126, `tensorrt-cu12`) although the driver now supports CUDA 13.
 7. **Mac:** the MPS baseline is done (64.0%, 206.5 ms in-loop p50). The MLX port (D-030) scores 64.8% at 159.5 ms in-loop p50 with the compiled graph (1.29x MPS), 63.8% at 133.0 ms with 5 denoising steps (1.55x MPS) and 65.2% at 122.1 ms with 3 steps. At 10 denoising steps, `n_action_steps=25` raises success to 74.8%. At 3 steps, success is 74.25% at 113.5 ms with 25 actions (the RTX working configuration before `torch.compile`) and 81.25% at 113.1 ms with 10. The MLX action-count points for the Pareto chart are now complete. ROS 2 Jazzy from RoboStack is installed in the Mac environment and passes a cross-process topic check (D-010). numpy is pinned to conda's 2.2.6 with Accelerate BLAS to avoid a duplicate `libomp` (D-033). The remaining Mac task before Phase 3 is the wired-LAN round trip, which needs the cable (Mac plan below). `--compile` is PyTorch-only and is rejected with `--backend mlx`; the MLX graph is already compiled with `mx.compile` (D-030). The vision tower is at the GPU's compute roofline and quantization does not speed it up (see the 2026-11-27 log). MLX and MPS harness records made before the merge have no `episode_successes`; their lerobot `eval_info.json` files are committed under `results/phase1/lerobot_eval_info/` for `compare_paired.py` instead. See the latest log entry and **Mac plan** below.
 
@@ -49,14 +49,63 @@ What to run on the MacBook M4 Pro, and when. The Mac and the RTX laptop work in 
 | Install ROS 2 Jazzy from RoboStack (RTX laptop) | 2 | Pending | — |
 | Set up the Mac environment | 0 | Done 2026-11-19 | — |
 | Baseline a small VLA | 1 | Done | — |
-| Optimize VLA inference | 1 | Mandatory steps done 2026-11-30; Pareto chart pending | — |
+| Optimize VLA inference | 1 | Done; Pareto charts done 2026-12-01 | — |
 | Port the VLA to MLX | 1 | Done; MLX step and action-count sweep done 2026-11-30 | — |
 | Build the CUDA MPPI controller | 2 | Pending | ROS 2 (for the node only; the CUDA library can start now) |
 | Integrate the dual-machine stack | 3 | Pending | VLA optimization, CUDA MPPI, Mac environment |
 | GPU perception pipeline (stretch) | Stretch | Pending | Environment and harness |
-| Write-up and demo | Final | Pending | Dual-machine integration |
+| Capstone write-up: report (two editions), slides, charts | Final | Done 2026-12-01 (D-037) | — |
+| Write-up and demo (full project) | Final | Pending | Dual-machine integration |
 
 ## Log
+
+### 2026-12-01: TensorRT BF16 end to end; action drift (D-038)
+
+**Done**
+
+- Ran the full 400-episode protocol for `--trt-vision bf16` on top of 3 steps, 25 actions and `--compile reduce-overhead`. Until now TensorRT BF16 had only the per-image check. From commit `254c773`; the tree had uncommitted docs edits, so the records are marked dirty (no code differed). 31 minutes, on AC power.
+- Added [`vla/action_drift.py`](../vla/action_drift.py) (D-038), with a test of the drift arithmetic ([`bench/tests/test_action_drift.py`](../bench/tests/test_action_drift.py)). `capture` saved 323 preprocessed observations from seed-2000 rollouts (1 episode per task, working configuration, eager) to `build/drift/obs_seed2000.pt`; `measure` replayed them through FP32 and six variants with fixed noise. Record: `results/phase1/smolvla_action_drift-20261201T222159.json`.
+
+| Variant | Success (400 eps) | Paired vs compiled BF16 (lost / gained, p) | In-loop p50 / p99 | Microbenchmark p50 | Chunk error (D-035) | Position drift per chunk, mean / p95 | Rotation drift, mean | Gripper flips (steps) |
+|---------|-------------------|--------------------------------------------|-------------------|--------------------|---------------------|--------------------------------------|----------------------|-----------------------|
+| PyTorch BF16, eager (floor) | — | — | — | — | 0.86% | 2.4 / 4.8 mm | 0.25° | 0.06% |
+| Compiled BF16 (working configuration) | 76.0% (304) | — | 43.1 / 44.1 ms | 41.5 ms | 0.55% | 1.7 / 3.2 mm | 0.17° | 0.02% |
+| `--trt-vision bf16` | 74.75% (299) | 29 / 24, p = 0.58 | 39.6 / 40.7 ms | 38.4 ms | 0.68% | 2.0 / 4.0 mm | 0.23° | 0.05% |
+| `--trt-vision int8-fc2-bf16` | 75.75% (303) | 25 / 24, p = 1.0 | 32.0 / 32.8 ms | 30.5 ms | 2.19% | 5.5 / 10.9 mm | 0.63° | 0.10% |
+| `--trt-vision int8` | 77.5% (310) | 17 / 23, p = 0.43 | 27.8 / 28.5 ms | 27.0 ms | 3.38% | 8.0 / 16.9 mm | 0.92° | 0.28% |
+| `--quantize w8a8` (D-032) | 74.0% (296) | 28 / 20, p = 0.31 | 30.7 / 31.8 ms | 30.8 ms | 4.35% | 14.0 / 29.0 mm | 1.56° | 0.24% |
+
+**Found**
+
+- **TensorRT BF16 is 1.09× compiled BF16 end to end** (39.6 against 43.1 ms) with no significant change in success (299 against 304, p = 0.58; against `int8`, p = 0.19). The 3.5 ms saving is more than the per-image check's 0.1 ms per image suggests, at the same mean SM clock; not profiled further. `int8-fc2-bf16` dominates it on latency, success and memory, so it is not a Pareto point.
+- **Memory:** the BF16 engine is 193 MiB with 18 MiB of scratch, so TensorRT BF16 uses 718 + 211 = 929 MiB at steady state, the same as compiled BF16 (922 MiB). The in-loop record's 1,023 MiB is again the export transient.
+- **Drift orders the variants the way image-feature error does,** and success hides it. Both BF16 variants sit at the checkpoint's own eager-BF16 floor (2.4 mm per chunk). TensorRT INT8 commands 2.3× (`int8-fc2-bf16`) to 3.4× (`int8`) the floor's end-effector offset by the time a chunk is re-planned, and W8A8 5.9×, with a worst chunk of 80 mm. Re-planning every 1.25 s corrects it in LIBERO.
+- **D-035's action error holds up.** On 323 instead of 48 observations the same statistic gives the same ranking, 9 to 35% lower.
+
+**Next**
+
+- Nothing pending from this step. The report, slides and charts are rebuilt with the new records.
+
+### 2026-12-01: capstone deliverables for Phase 1
+
+**Done**
+
+- The user chose to submit Phase 1 as the complete capstone project, with Phases 2 and 3 as future work (D-037). Updated [plan.md](./plan.md), [commands.md](./commands.md) and the README.
+- Added [`report/`](../report/), all built from the committed records with a separate Python environment ([`report/requirements.txt`](../report/requirements.txt)):
+  - `build_figures.py`: 16 data charts, including the Phase 1 Pareto charts (success against in-loop latency and against peak memory, both machines). It recomputes every paired McNemar test from the records with `scripts/compare_paired.py` and lists each chart's sources in `figures/sources.json`;
+  - `build_diagrams.py`: 13 explanatory diagrams (the closed loop, SmolVLA's architecture, flow matching, action chunking, the KV cache, compilation, INT8 and SmoothQuant, the TensorRT pipeline, the protocol, the harness, the MLX port, the optimization map and the future architecture);
+  - `build_report.py`: the report as two self-contained HTML files, `SixGig_Phase1_Report.html` (technical) and `SixGig_Phase1_Report_Explained.html` (the same report with plain-language explanations, hover definitions and a glossary), following the capstone's recommended structure. The results table is generated from the records;
+  - `build_slides.py`: `SixGig_Phase1_presentation.pptx`, 12 main slides for the 7-minute talk with speaker notes, and backup slides for the viva.
+
+**Found**
+
+- Every paired p-value recomputed from the records matches the ones in this log and in decisions.md.
+- The working configuration's GPU averages 21 W and 15% utilization over a full evaluation: the CPU-side simulation dominates evaluation time, so latency matters for control rate, not evaluation time.
+
+**Next**
+
+- Present on 2026-12-06; submit the report, code and slides after the presentation.
+- After the capstone: Phase 2 (CUDA MPPI), as in [plan.md](./plan.md).
 
 ### 2026-11-30: Phase 1 optimization 8: prefix caching (already in place)
 

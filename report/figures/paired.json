@@ -1,0 +1,138 @@
+[
+ {
+  "base": "base",
+  "variant": "fp16",
+  "label": "Precision: BF16 \u2192 FP16",
+  "lost": 32,
+  "gained": 24,
+  "p": 0.3496819529836849
+ },
+ {
+  "base": "base",
+  "variant": "fp32",
+  "label": "Precision: BF16 \u2192 FP32",
+  "lost": 26,
+  "gained": 27,
+  "p": 1.0
+ },
+ {
+  "base": "base",
+  "variant": "s5",
+  "label": "10 \u2192 5 denoising steps",
+  "lost": 30,
+  "gained": 34,
+  "p": 0.707980754134764
+ },
+ {
+  "base": "base",
+  "variant": "s3",
+  "label": "10 \u2192 3 denoising steps",
+  "lost": 29,
+  "gained": 27,
+  "p": 0.8938530948350217
+ },
+ {
+  "base": "base",
+  "variant": "s2",
+  "label": "10 \u2192 2 denoising steps",
+  "lost": 33,
+  "gained": 27,
+  "p": 0.5189580031896518
+ },
+ {
+  "base": "s3",
+  "variant": "a25",
+  "label": "Execute 50 \u2192 25 actions",
+  "lost": 21,
+  "gained": 76,
+  "p": 1.7194329935998185e-08
+ },
+ {
+  "base": "a25",
+  "variant": "a10",
+  "label": "Execute 25 \u2192 10 actions",
+  "lost": 25,
+  "gained": 41,
+  "p": 0.06401750413722564
+ },
+ {
+  "base": "a25",
+  "variant": "comp",
+  "label": "+ torch.compile",
+  "lost": 26,
+  "gained": 23,
+  "p": 0.7754496546815659
+ },
+ {
+  "base": "comp",
+  "variant": "w8a8",
+  "label": "Compiled \u2192 + W8A8 INT8",
+  "lost": 28,
+  "gained": 20,
+  "p": 0.31232680747326924
+ },
+ {
+  "base": "comp",
+  "variant": "trt",
+  "label": "Compiled \u2192 + TensorRT INT8",
+  "lost": 17,
+  "gained": 23,
+  "p": 0.42959050784338615
+ },
+ {
+  "base": "comp",
+  "variant": "trtfc2",
+  "label": "Compiled \u2192 + TRT INT8 fc2-BF16",
+  "lost": 25,
+  "gained": 24,
+  "p": 1.0
+ },
+ {
+  "base": "comp",
+  "variant": "trtbf16",
+  "label": "Compiled \u2192 + TensorRT BF16",
+  "lost": 29,
+  "gained": 24,
+  "p": 0.5831321542611763
+ },
+ {
+  "base": "base",
+  "variant": "a25",
+  "label": "Baseline \u2192 3 steps + 25 actions",
+  "lost": 21,
+  "gained": 74,
+  "p": 4.249891992384471e-08
+ },
+ {
+  "base": "base",
+  "variant": "comp",
+  "label": "Baseline \u2192 working config",
+  "lost": 23,
+  "gained": 73,
+  "p": 3.1102323718136e-07
+ },
+ {
+  "base": "base",
+  "variant": "mlx",
+  "label": "RTX \u2192 MLX (baseline config)",
+  "lost": 41,
+  "gained": 46,
+  "p": 0.6682849967188074
+ },
+ {
+  "base": "a25",
+  "variant": "mlx_a25",
+  "label": "RTX \u2192 MLX (3 steps, 25 act.)",
+  "lost": 32,
+  "gained": 22,
+  "p": 0.22032849417661104
+ },
+ {
+  "base": "a10",
+  "variant": "mlx_a10",
+  "label": "RTX \u2192 MLX (3 steps, 10 act.)",
+  "lost": 20,
+  "gained": 22,
+  "p": 0.8776143287523155
+ }
+]
